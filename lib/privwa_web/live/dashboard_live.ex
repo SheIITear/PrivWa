@@ -217,14 +217,7 @@ defmodule PrivWaWeb.DashboardLive do
       <div class="flex-1 min-w-0 flex flex-col">
         <header class="sticky top-0 z-20 pw-header border-b px-5 sm:px-7 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div class="flex items-center gap-3">
-              <h1 class="text-lg font-semibold tracking-tight">{tab_title(@tab)}</h1>
-              <span class="text-xs pw-dim-text">
-                <span class="pw-text font-medium">{@summary.active_connections}</span>
-                online <span class="mx-1.5">/</span>
-                <span class="pw-text font-medium">{length(@accounts)}</span> accounts
-              </span>
-            </div>
+            <h1 class="text-lg font-semibold tracking-tight">{tab_title(@tab)}</h1>
             <%= if tab_subtitle(@tab) do %>
               <p class="text-xs pw-muted-text mt-0.5">{tab_subtitle(@tab)}</p>
             <% end %>
