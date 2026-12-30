@@ -13,6 +13,10 @@ defmodule WA.Core.Telemetry do
   @latency_window 1_000
   @topic "traffic:firehose"
 
+  # Bandwidth history: 60 samples, each the average of 5 one-second ticks.
+  @history_size 60
+  @history_ticks 5
+
   # `:counters` slot indexes.
   @rx_bytes 1
   @tx_bytes 2
@@ -73,6 +77,14 @@ defmodule WA.Core.Telemetry do
 
       _ ->
         snapshot_values(System.monotonic_time(:millisecond), 0.0, 0.0, 0.0)
+    end
+  end
+
+  @doc "Bandwidth over the last 5 minutes as `{rx_kbps, tx_kbps}` samples, oldest first."
+  def history do
+    case :ets.lookup(@state, :history) do
+      [{:history, samples}] -> samples
+      _ -> []
     end
   end
 
@@ -137,6 +149,8 @@ defmodule WA.Core.Telemetry do
       last_tx: 0,
       last_msg: 0,
       ring: [],
+      ticks: [],
+      history: [],
       next_seq: 1
     }
 
@@ -235,9 +249,12 @@ defmodule WA.Core.Telemetry do
         last_tx: 0,
         last_msg: 0,
         ring: [],
+        ticks: [],
+        history: [],
         next_seq: 1
     }
 
+    :ets.insert(@state, {:history, []})
     :ets.insert(@state, {:summary, snapshot(fresh)})
 
     :ets.insert(
@@ -293,10 +310,26 @@ defmodule WA.Core.Telemetry do
     )
 
     Process.send_after(self(), :tick, 1000)
-    {:noreply, state}
+    {:noreply, record_history(state)}
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
+
+  defp record_history(state) do
+    ticks = [{state.rx_rate, state.tx_rate} | state.ticks]
+
+    if length(ticks) < @history_ticks do
+      %{state | ticks: ticks}
+    else
+      {rx, tx} = Enum.unzip(ticks)
+      sample = {average(rx), average(tx)}
+      history = Enum.take(state.history ++ [sample], -@history_size)
+      :ets.insert(@state, {:history, history})
+      %{state | ticks: [], history: history}
+    end
+  end
+
+  defp average(values), do: Float.round(Enum.sum(values) / length(values), 2)
 
   @impl true
   def terminate(_reason, _state) do

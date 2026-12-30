@@ -14,13 +14,22 @@ defmodule PrivWaWeb.Router do
     plug :accepts, ["json"]
   end
 
-  # Dashboard: HTTP Basic auth (password: config :privwa, :panel_password,
-  # default "testing"). The authenticated browser session is also required by
-  # the LiveView websocket (checked in DashboardLive.mount/3).
   scope "/", PrivWaWeb do
-    pipe_through [:browser, PrivWaWeb.AuthPlug]
+    pipe_through :browser
+
+    get "/login", SessionController, :new
+    post "/login", SessionController, :create
+    delete "/logout", SessionController, :delete
+  end
+
+  # Dashboard: password sign-in (config :privwa, :panel_password, default
+  # "testing"). DashboardLive.mount/3 checks the login again for the websocket.
+  scope "/", PrivWaWeb do
+    pipe_through [:browser, PrivWaWeb.Login]
 
     live "/", DashboardLive
+    # The dashboard's upload form. Scripts use /api/apk/patch.
+    post "/apk/patch", ApkPatchController, :create
   end
 
   # Raw WhatsApp protocol WebSocket (no plugs beyond routing).
@@ -127,6 +136,7 @@ defmodule PrivWaWeb.Router do
     get "/apk/jobs/:id", ApkPatchController, :show
   end
 
+  # Opened from the dashboard as well as from scripts, so a login works here too.
   pipeline :apk_download do
     plug :fetch_session
   end

@@ -25,11 +25,55 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/privwa"
 import topbar from "../vendor/topbar"
 
+// Shows the values under the pointer on the Overview traffic chart. The server
+// draws the lines; data-points holds [received, sent] in KB/s, newest last.
+const SLOTS = 60
+const SECONDS_PER_SLOT = 5
+const TrafficChart = {
+  mounted() {
+    this.onMove = e => {
+      const box = this.el.getBoundingClientRect()
+      this.slot = Math.round(((e.clientX - box.left) / box.width) * (SLOTS - 1))
+      this.draw()
+    }
+    this.onLeave = () => { this.slot = null; this.draw() }
+    this.el.addEventListener("pointermove", this.onMove)
+    this.el.addEventListener("pointerleave", this.onLeave)
+  },
+  updated() { this.draw() },
+  draw() {
+    const cursor = this.el.querySelector("[data-cursor]")
+    const readout = this.el.querySelector("[data-readout]")
+    const points = JSON.parse(this.el.dataset.points)
+    const point = this.slot == null ? null : points[this.slot - (SLOTS - points.length)]
+    cursor.hidden = readout.hidden = !point
+    if (!point) return
+
+    const left = (this.slot / (SLOTS - 1)) * 100
+    const ago = (SLOTS - 1 - this.slot) * SECONDS_PER_SLOT
+    const when = ago === 0 ? "Now" : ago < 60 ? `${ago}s ago` : `${Math.floor(ago / 60)}m ${ago % 60}s ago`
+    cursor.style.left = `${left}%`
+    readout.style.left = left < 50 ? `calc(${left}% + 10px)` : "auto"
+    readout.style.right = left < 50 ? "auto" : `calc(${100 - left}% + 10px)`
+    readout.innerText = `${when}\nReceived ${point[0].toFixed(1)} KB/s\nSent ${point[1].toFixed(1)} KB/s`
+  }
+}
+
+// Holds back new Live traffic rows while the mouse is over the list, so the row
+// being aimed at does not move.
+const HoldOnHover = {
+  mounted() {
+    const hold = held => e => { if (e.pointerType === "mouse") this.pushEvent("hold_traffic", {held}) }
+    this.el.addEventListener("pointerenter", hold(true))
+    this.el.addEventListener("pointerleave", hold(false))
+  }
+}
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks},
+  hooks: {...colocatedHooks, TrafficChart, HoldOnHover},
 })
 
 // Show progress bar on live navigation and form submits
@@ -37,6 +81,13 @@ const accent = getComputedStyle(document.documentElement).getPropertyValue("--pw
 topbar.config({barColors: {0: accent}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
+
+// Close the phone menu after choosing a page. Clicking the button keeps the
+// open state in LiveView, so the next server update does not undo it.
+window.addEventListener("phx:navigate", () => {
+  const button = document.getElementById("menu-button")
+  if (button?.getAttribute("aria-expanded") === "true") button.click()
+})
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()

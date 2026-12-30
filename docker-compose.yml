@@ -30,7 +30,7 @@ services:
       - path: .env
         required: false
     environment:
-      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-ahPVitaeztBafG0TiTGjxNWTNflGlw5nOYDuS724yNQAQruqYoOJm91je46yHwhw}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env (see .env.example)}
       PHX_HOST: ${PHX_HOST:-localhost}
       WA_BIND_IP: "0.0.0.0"
       WA_HTTP_PORT: "4000"

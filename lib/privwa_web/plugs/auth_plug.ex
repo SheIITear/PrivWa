@@ -1,29 +1,22 @@
 defmodule PrivWaWeb.AuthPlug do
+  @moduledoc """
+  Password check for the HTTP API: Basic or Bearer. Routes that fetch the session
+  also accept a dashboard login, and send visitors without one to the sign-in page.
+  """
 
   import Plug.Conn
+  alias PrivWaWeb.Login
 
   def init(opts), do: opts
 
-  def call(conn, _opts) do
+  def call(conn, opts) do
     case credentials(conn) do
-      {:ok, password} ->
-        if valid?(password) do
-          conn
-          |> maybe_mark_session()
-          |> assign(:wa_authenticated, true)
-        else
-          deny(conn)
-        end
-
-      :error ->
-        deny(conn)
+      {:ok, password} -> if Login.valid_password?(password), do: conn, else: deny(conn)
+      :error -> if session?(conn), do: Login.call(conn, opts), else: deny(conn)
     end
   end
 
-  defp valid?(password) do
-    expected = Application.get_env(:privwa, :panel_password, "testing")
-    Plug.Crypto.secure_compare(password, expected)
-  end
+  defp session?(conn), do: conn.private[:plug_session_fetch] == :done
 
   defp credentials(conn) do
     case get_req_header(conn, "authorization") do
@@ -47,27 +40,12 @@ defmodule PrivWaWeb.AuthPlug do
     end
   end
 
-  # Browser sessions: remember a successful login in the session so the
-  # LiveView websocket (which reuses the session cookie) can verify it.
-  defp maybe_mark_session(conn) do
-    if conn.private[:plug_session_fetch] == :done do
-      put_session(conn, :wa_auth, true)
-    else
-      conn
-    end
-  end
-
   defp deny(conn) do
-    body =
-      if String.starts_with?(conn.request_path, "/api/") do
-        JSON.encode!(%{error: "unauthorized", hint: "HTTP Basic auth with the panel password"})
-      else
-        "401 unauthorized — password required"
-      end
+    body = JSON.encode!(%{error: "unauthorized", hint: "HTTP Basic auth with the panel password"})
 
     conn
     |> put_resp_header("www-authenticate", ~s(Basic realm="privwa"))
-    |> put_resp_content_type(if(String.starts_with?(conn.request_path, "/api/"), do: "application/json", else: "text/plain"))
+    |> put_resp_content_type("application/json")
     |> send_resp(401, body)
     |> halt()
   end

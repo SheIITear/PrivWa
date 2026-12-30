@@ -31,6 +31,28 @@ defmodule PrivWaWeb.CoreComponents do
   alias Phoenix.LiveView.JS
 
   @doc """
+  The PrivWa mark, in the current text colour. Same shape as
+  `priv/static/images/logo.svg`. Decorative: put the name or a heading beside it.
+  """
+  attr :class, :string, required: true
+
+  def logo(assigns) do
+    ~H"""
+    <svg
+      viewBox="44 20 176 228"
+      fill="currentColor"
+      class={["overflow-visible", @class]}
+      aria-hidden="true"
+    >
+      <path
+        fill-rule="evenodd"
+        d="M44 20H136A84 84 0 0 1 136 188H104L44 248ZM98 88A16 16 0 0 0 98 120H138A16 16 0 0 0 138 88Z"
+      />
+    </svg>
+    """
+  end
+
+  @doc """
   Renders flash notices.
 
   ## Examples

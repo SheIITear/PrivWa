@@ -1,6 +1,6 @@
 import Config
 
-# Static assets are served directly from priv/static (prebuilt in the image);
+# Static assets are served directly from priv/static (built by the Dockerfile);
 # no digest manifest is required.
 #
 # This private server speaks plain HTTP, HTTPS and raw Noise on the same mux

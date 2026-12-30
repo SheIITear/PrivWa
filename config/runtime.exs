@@ -141,6 +141,15 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  # Older docker-compose.yml files shipped this key as a default. It is public,
+  # so anyone could use it to forge a dashboard login.
+  published_key = "ahPVitaeztBafG0TiTGjxNWTNflGlw5nOYDuS724yNQAQruqYoOJm91je46yHwhw"
+
+  if secret_key_base == published_key or byte_size(secret_key_base) < 64 do
+    raise "SECRET_KEY_BASE must be your own random value (>= 64 chars). " <>
+            "Generate one with: mix phx.gen.secret"
+  end
+
   host = System.get_env("PHX_HOST") || "example.com"
 
   config :privwa, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
