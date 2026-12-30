@@ -357,7 +357,7 @@ Download it directly from your running Docker server:
 curl --noproxy '*' -o connect_private_server.js "http://<PUBLIC_HOST:PORT>/connect_private_server.js"
 ```
 
-Use it to link a browser WA Web session to your Android primary via **pairing code** (or QR):
+Use it to link a browser WA Web session to your Android primary via **pairing code**:
 
 1. Ensure your Android primary is logged in and connected to PrivWa (check **Overview** / `connected_jids`).
 2. Open `https://web.whatsapp.com` in Chrome and open **DevTools Console** (Chrome may ask you to type `allow pasting` the first time).
