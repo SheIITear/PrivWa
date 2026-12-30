@@ -1,0 +1,24 @@
+# Keep the Docker build context small: only what the image needs.
+*
+!lib
+!config
+!priv
+!assets
+!codec_src
+!nim_codec
+!mix.exs
+!mix.lock
+!apk_patcher
+!web_shim
+
+priv/data
+priv/data-*
+priv/bin
+priv/harness
+priv/static/cache_manifest.json
+assets/node_modules
+apk_patcher/keystore
+apk_patcher/__pycache__
+**/*.apk
+**/*.apkm
+**/*.apks

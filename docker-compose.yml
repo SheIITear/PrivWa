@@ -1,0 +1,88 @@
+# PrivWA / PrivWa — private WhatsApp protocol server (Created by ShellTear)
+name: privwa
+
+# Everything is reachable through ONE raw TCP port (the Elixir mux on 7000):
+#   TLS ClientHello (0x16)      -> https listener (WSS / HTTPS media)
+#   WA\x06\x03                  -> mobile Noise listener (Android / iOS primary)
+#   anything else               -> plain HTTP (API / registration / WA Web shim)
+#
+# A sidecar tunnel exposes that single port publicly; the server discovers the
+# public host:port (WA.Tunnel) and hands it to ALL clients via /api/noise and
+# media_conn, so no ports need to be published and no domain is required.
+#
+# Default tunnel: `tunnel` service = free Pinggy raw TCP over SSH (no account,
+# 60-minute sessions, auto-reconnects and republishes the new port).
+# Optional: `ngrok` service (profile "ngrok") — requires a verified card on
+# the ngrok account for TCP endpoints; enable with:
+#   docker compose --profile ngrok up -d
+#
+# Start:   docker compose up -d --build
+# Logs:    docker compose logs -f wa_server tunnel
+
+services:
+  wa_server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: privwa:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-ahPVitaeztBafG0TiTGjxNWTNflGlw5nOYDuS724yNQAQruqYoOJm91je46yHwhw}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      WA_BIND_IP: "0.0.0.0"
+      WA_HTTP_PORT: "4000"
+      WA_HTTPS_PORT: "4443"
+      WA_MUX_PORT: "7000"
+      WA_DATA_DIR: /app/data
+      WA_CERTS_DIR: /app/certs
+      WA_PUBLIC_SCHEME: ${WA_PUBLIC_SCHEME:-https}
+      WA_TLS_CERT: ${WA_TLS_CERT:-/app/certs/localhost.crt}
+      WA_TLS_KEY: ${WA_TLS_KEY:-/app/certs/localhost.key}
+      WA_TUNNEL_FILE: ${WA_TUNNEL_FILE:-/run/wa_tunnel/endpoint}
+      WA_NGROK_API: ${WA_NGROK_API:-http://127.0.0.1:4040}
+      WA_API_PASSWORD: ${WA_API_PASSWORD:?set WA_API_PASSWORD in .env (>= 12 chars)}
+    volumes:
+      - ${WA_DATA_DIR_HOST:-./priv/data}:/app/data
+      - ./priv/certs:/app/certs
+      - tunnel-run:/run/wa_tunnel
+    ports:
+      # Local convenience binding of the Docker mux port (loopback by default;
+      # set WA_HOST_BIND=0.0.0.0 in .env for LAN access). Public clients go via tunnel.
+      - "${WA_HOST_BIND:-127.0.0.1}:${WA_HOST_MUX_PORT:-17000}:7000"
+
+  tunnel:
+    image: privwa:local
+    restart: unless-stopped
+    # Same network namespace as wa_server: forwards 127.0.0.1:7000 and writes
+    # the public host:port into the shared tunnel-run volume.
+    network_mode: "service:wa_server"
+    entrypoint: ["/bin/sh", "/usr/local/bin/tunnel-entrypoint.sh"]
+    environment:
+      WA_TUNNEL_TARGET: 127.0.0.1:7000
+      WA_TUNNEL_FILE: /run/wa_tunnel/endpoint
+      WA_TUNNEL_SSH_PORT: ${WA_TUNNEL_SSH_PORT:-443}
+      WA_TUNNEL_SERVER: ${WA_TUNNEL_SERVER:-a.pinggy.io}
+    volumes:
+      - ./docker/tunnel-entrypoint.sh:/usr/local/bin/tunnel-entrypoint.sh:ro
+      - tunnel-run:/run/wa_tunnel
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    restart: unless-stopped
+    network_mode: "service:wa_server"
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command:
+      - tcp
+      - 127.0.0.1:7000
+      - --region
+      - ${NGROK_REGION:-eu}
+      - --log
+      - stdout
+
+volumes:
+  tunnel-run:

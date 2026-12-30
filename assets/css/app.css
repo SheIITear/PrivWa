@@ -1,0 +1,689 @@
+/* See the Tailwind configuration guide for advanced usage
+   https://tailwindcss.com/docs/configuration */
+
+@import "tailwindcss" source(none);
+@import "phoenix-colocated/privwa/colocated.css";
+@source "../css";
+@source "../js";
+@source "../../lib/privwa_web";
+/* Required for Tailwind to automatically pick up changes in colocated CSS files in dev */
+@source "../../_build/dev/phoenix-colocated/privwa/*/";
+
+/* A Tailwind plugin that makes "hero-#{ICON}" classes available.
+   The heroicons installation itself is managed by your mix.exs */
+@plugin "../vendor/heroicons";
+
+/* daisyUI Tailwind Plugin. */
+@plugin "daisyui/packages/bundle/daisyui" {
+  themes: false;
+}
+
+/* daisyUI theme plugin.
+  We ship with two themes, a light one inspired on Phoenix colors and a dark one inspired
+  on Elixir colors. Build your own at: https://daisyui.com/theme-generator/ */
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(30.33% 0.016 252.42);
+  --color-base-200: oklch(25.26% 0.014 253.1);
+  --color-base-300: oklch(20.15% 0.012 254.09);
+  --color-base-content: oklch(97.807% 0.029 256.847);
+  --color-primary: oklch(58% 0.233 277.117);
+  --color-primary-content: oklch(96% 0.018 272.314);
+  --color-secondary: oklch(58% 0.233 277.117);
+  --color-secondary-content: oklch(96% 0.018 272.314);
+  --color-accent: oklch(60% 0.25 292.717);
+  --color-accent-content: oklch(96% 0.016 293.756);
+  --color-neutral: oklch(37% 0.044 257.287);
+  --color-neutral-content: oklch(98% 0.003 247.858);
+  --color-info: oklch(58% 0.158 241.966);
+  --color-info-content: oklch(97% 0.013 236.62);
+  --color-success: oklch(60% 0.118 184.704);
+  --color-success-content: oklch(98% 0.014 180.72);
+  --color-warning: oklch(66% 0.179 58.318);
+  --color-warning-content: oklch(98% 0.022 95.277);
+  --color-error: oklch(58% 0.253 17.585);
+  --color-error-content: oklch(96% 0.015 12.422);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+
+@plugin "daisyui/packages/bundle/daisyui-theme" {
+  name: "light";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(98% 0 0);
+  --color-base-200: oklch(96% 0.001 286.375);
+  --color-base-300: oklch(92% 0.004 286.32);
+  --color-base-content: oklch(21% 0.006 285.885);
+  --color-primary: oklch(70% 0.213 47.604);
+  --color-primary-content: oklch(98% 0.016 73.684);
+  --color-secondary: oklch(55% 0.027 264.364);
+  --color-secondary-content: oklch(98% 0.002 247.839);
+  --color-accent: oklch(0% 0 0);
+  --color-accent-content: oklch(100% 0 0);
+  --color-neutral: oklch(44% 0.017 285.786);
+  --color-neutral-content: oklch(98% 0 0);
+  --color-info: oklch(62% 0.214 259.815);
+  --color-info-content: oklch(97% 0.014 254.604);
+  --color-success: oklch(70% 0.14 182.503);
+  --color-success-content: oklch(98% 0.014 180.72);
+  --color-warning: oklch(66% 0.179 58.318);
+  --color-warning-content: oklch(98% 0.022 95.277);
+  --color-error: oklch(58% 0.253 17.585);
+  --color-error-content: oklch(96% 0.015 12.422);
+  --radius-selector: 0.25rem;
+  --radius-field: 0.25rem;
+  --radius-box: 0.5rem;
+  --size-selector: 0.21875rem;
+  --size-field: 0.21875rem;
+  --border: 1.5px;
+  --depth: 1;
+  --noise: 0;
+}
+
+/* Add variants based on LiveView classes */
+@custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
+@custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
+@custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
+
+/* Use the data attribute for dark mode  */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Make LiveView wrapper divs transparent for layout */
+[data-phx-session], [data-phx-teleported-src] { display: contents }
+
+/* This file is for your main application CSS */
+
+/* ────────────────────────────────────────────────────────────────────────
+   PrivWa Console — "Soule" design system
+   Gothic velvet bar meets clean anime HUD. Three palettes drawn from
+   Femme Soule's hair (pink) and her left hand's three eyes (blue / pink / red),
+   with Akame / Seraph crimson and SAO ice-glass influences.
+   ──────────────────────────────────────────────────────────────────────── */
+
+:root {
+  color-scheme: dark;
+  --pw-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --pw-font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --pw-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+
+  --pw-ok: #34d399;
+  --pw-warn: #fbbf24;
+  --pw-danger: #fb4d6a;
+}
+
+:root,
+:root[data-pw-theme="rose"] {
+  --pw-bg: #0d090f;
+  --pw-bg-elev: #140e18;
+  --pw-panel: rgba(24, 17, 29, 0.74);
+  --pw-panel-solid: #18111d;
+  --pw-panel-deep: rgba(14, 10, 18, 0.82);
+  --pw-panel-hover: rgba(35, 24, 43, 0.88);
+  --pw-border: rgba(244, 114, 182, 0.11);
+  --pw-border-strong: rgba(244, 114, 182, 0.30);
+  --pw-accent: #f472b6;
+  --pw-accent-strong: #ec4899;
+  --pw-accent-rgb: 244, 114, 182;
+  --pw-accent-2: #fb7185;
+  --pw-accent-2-rgb: 251, 113, 133;
+  --pw-accent-contrast: #230614;
+  --pw-gold: #e7c59b;
+  --pw-info: #7dd3fc;
+  --pw-info-rgb: 125, 211, 252;
+  --pw-text: #f3edf5;
+  --pw-muted: #a897b2;
+  --pw-dim: #6e5d79;
+  --pw-glow-1: rgba(236, 72, 153, 0.14);
+  --pw-glow-2: rgba(251, 113, 133, 0.08);
+  --pw-glow-3: rgba(125, 211, 252, 0.045);
+}
+
+:root[data-pw-theme="azure"] {
+  --pw-bg: #060d17;
+  --pw-bg-elev: #0a1522;
+  --pw-panel: rgba(11, 23, 37, 0.74);
+  --pw-panel-solid: #0c1828;
+  --pw-panel-deep: rgba(6, 14, 24, 0.85);
+  --pw-panel-hover: rgba(17, 35, 55, 0.88);
+  --pw-border: rgba(56, 189, 248, 0.13);
+  --pw-border-strong: rgba(56, 189, 248, 0.34);
+  --pw-accent: #38bdf8;
+  --pw-accent-strong: #0ea5e9;
+  --pw-accent-rgb: 56, 189, 248;
+  --pw-accent-2: #67e8f9;
+  --pw-accent-2-rgb: 103, 232, 249;
+  --pw-accent-contrast: #041b29;
+  --pw-gold: #bae6fd;
+  --pw-info: #a5f3fc;
+  --pw-info-rgb: 165, 243, 252;
+  --pw-text: #eaf5fe;
+  --pw-muted: #91afc8;
+  --pw-dim: #587691;
+  --pw-glow-1: rgba(14, 165, 233, 0.14);
+  --pw-glow-2: rgba(103, 232, 249, 0.08);
+  --pw-glow-3: rgba(56, 189, 248, 0.06);
+}
+
+:root[data-pw-theme="crimson"] {
+  --pw-bg: #0b090b;
+  --pw-bg-elev: #130f12;
+  --pw-panel: rgba(23, 17, 20, 0.76);
+  --pw-panel-solid: #171114;
+  --pw-panel-deep: rgba(12, 9, 11, 0.86);
+  --pw-panel-hover: rgba(35, 24, 28, 0.90);
+  --pw-border: rgba(239, 68, 68, 0.12);
+  --pw-border-strong: rgba(239, 68, 68, 0.32);
+  --pw-accent: #f04b55;
+  --pw-accent-strong: #dc2626;
+  --pw-accent-rgb: 240, 75, 85;
+  --pw-accent-2: #e8b87d;
+  --pw-accent-2-rgb: 232, 184, 125;
+  --pw-accent-contrast: #ffffff;
+  --pw-btn-grad-to: #b91c1c;
+  --pw-gold: #e8b87d;
+  --pw-info: #93c5fd;
+  --pw-info-rgb: 147, 197, 253;
+  --pw-text: #f5efef;
+  --pw-muted: #b09ea2;
+  --pw-dim: #755f64;
+  --pw-glow-1: rgba(220, 38, 38, 0.15);
+  --pw-glow-2: rgba(232, 184, 125, 0.06);
+  --pw-glow-3: rgba(239, 68, 68, 0.04);
+}
+
+@layer base {
+  html {
+    background-color: var(--pw-bg);
+    color: var(--pw-text);
+    font-family: var(--pw-font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--pw-bg);
+    color: var(--pw-text);
+    font-family: var(--pw-font-sans);
+    min-height: 100vh;
+  }
+
+  ::selection {
+    background: rgba(var(--pw-accent-rgb), 0.28);
+    color: var(--pw-text);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--pw-accent-rgb), 0.22) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgba(var(--pw-accent-rgb), 0.22);
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(var(--pw-accent-rgb), 0.45);
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    filter: invert(0.7);
+  }
+}
+
+@layer components {
+  .pw-font-serif { font-family: var(--pw-font-serif); }
+  .pw-font-mono { font-family: var(--pw-font-mono); }
+
+  /* Ambient backdrop: velvet glow + faint gothic pointed-arch lattice */
+  .pw-shell {
+    background-color: var(--pw-bg);
+    background-image:
+      radial-gradient(ellipse 70% 45% at 12% -8%, var(--pw-glow-1), transparent 70%),
+      radial-gradient(ellipse 55% 40% at 95% 0%, var(--pw-glow-2), transparent 70%),
+      radial-gradient(ellipse 50% 45% at 85% 100%, var(--pw-glow-3), transparent 70%);
+    background-attachment: fixed;
+  }
+
+  .pw-lattice {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='88' viewBox='0 0 56 88'%3E%3Cpath d='M28 2 L54 28 V86 M28 2 L2 28 V86' fill='none' stroke='white' stroke-opacity='0.022' stroke-width='1'/%3E%3C/svg%3E");
+  }
+
+  .pw-sidebar {
+    background: linear-gradient(180deg, rgba(12, 8, 15, 0.88), rgba(12, 8, 15, 0.72));
+    border-color: var(--pw-border);
+    backdrop-filter: blur(20px);
+  }
+
+  :root[data-pw-theme="azure"] .pw-sidebar {
+    background: linear-gradient(180deg, rgba(6, 14, 23, 0.9), rgba(6, 14, 23, 0.74));
+  }
+
+  .pw-header {
+    background: color-mix(in srgb, var(--pw-bg) 80%, transparent);
+    backdrop-filter: blur(18px);
+    border-color: var(--pw-border);
+  }
+
+  .pw-panel {
+    background: var(--pw-panel);
+    border: 1px solid var(--pw-border);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+
+  .pw-panel-hover {
+    transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+  }
+
+  .pw-panel-hover:hover {
+    border-color: var(--pw-border-strong);
+    background: var(--pw-panel-hover);
+  }
+
+  /* HUD corner brackets — subtle SAO system-window signature */
+  .pw-corners {
+    position: relative;
+  }
+
+  .pw-corners::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0.45;
+    transition: opacity 160ms ease;
+    background:
+      linear-gradient(var(--pw-accent), var(--pw-accent)) top left / 12px 1.5px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) top left / 1.5px 12px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) top right / 12px 1.5px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) top right / 1.5px 12px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) bottom left / 12px 1.5px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) bottom left / 1.5px 12px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) bottom right / 12px 1.5px,
+      linear-gradient(var(--pw-accent), var(--pw-accent)) bottom right / 1.5px 12px;
+    background-repeat: no-repeat;
+  }
+
+  .pw-corners:hover::after {
+    opacity: 1;
+  }
+
+  .pw-accent-bar {
+    background: linear-gradient(90deg, var(--pw-accent), var(--pw-accent-2));
+  }
+
+  .pw-icon-tile {
+    background: rgba(var(--pw-accent-rgb), 0.10);
+    border: 1px solid rgba(var(--pw-accent-rgb), 0.22);
+    color: var(--pw-accent);
+  }
+
+  .pw-accent-text { color: var(--pw-accent); }
+  .pw-muted-text { color: var(--pw-muted); }
+  .pw-dim-text { color: var(--pw-dim); }
+  .pw-accent-2-text { color: var(--pw-accent-2); }
+  .pw-text { color: var(--pw-text); }
+
+  .pw-panel-deep {
+    background: var(--pw-panel-deep);
+    border: 1px solid var(--pw-border);
+  }
+
+  .pw-btn-sm {
+    padding: 0.28rem 0.62rem !important;
+    font-size: 0.72rem !important;
+    border-radius: 0.5rem !important;
+  }
+
+  /* Navigation */
+  .pw-nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.625rem 0.875rem;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--pw-muted);
+    border: 1px solid transparent;
+    transition: all 150ms ease;
+    white-space: nowrap;
+  }
+
+  .pw-nav-item:hover {
+    color: var(--pw-text);
+    background: rgba(var(--pw-accent-rgb), 0.06);
+  }
+
+  .pw-nav-active,
+  .pw-nav-active:hover {
+    color: var(--pw-text);
+    background: linear-gradient(90deg, rgba(var(--pw-accent-rgb), 0.16), rgba(var(--pw-accent-rgb), 0.04));
+    border-color: rgba(var(--pw-accent-rgb), 0.24);
+  }
+
+  .pw-nav-active::before {
+    content: "";
+    position: absolute;
+    left: -0.75rem;
+    top: 22%;
+    height: 56%;
+    width: 2.5px;
+    border-radius: 0 4px 4px 0;
+    background: linear-gradient(180deg, var(--pw-accent), var(--pw-accent-2));
+    box-shadow: 0 0 12px rgba(var(--pw-accent-rgb), 0.7);
+  }
+
+  .pw-badge {
+    font-family: var(--pw-font-mono);
+    font-size: 10.5px;
+    line-height: 1.2;
+    padding: 0.18rem 0.42rem;
+    border-radius: 0.45rem;
+    background: rgba(var(--pw-accent-rgb), 0.12);
+    color: var(--pw-accent);
+    border: 1px solid rgba(var(--pw-accent-rgb), 0.2);
+  }
+
+  /* Buttons */
+  .pw-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.95rem;
+    border-radius: 0.65rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--pw-accent-contrast);
+    background: linear-gradient(135deg, var(--pw-accent), var(--pw-btn-grad-to, var(--pw-accent-2)));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 6px 20px -8px rgba(var(--pw-accent-rgb), 0.65);
+    transition: filter 150ms ease, transform 150ms ease;
+    cursor: pointer;
+  }
+
+  .pw-btn-primary:hover { filter: brightness(1.1); }
+  .pw-btn-primary:active { transform: translateY(1px); }
+
+  .pw-btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: 0.6rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--pw-text);
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--pw-border);
+    transition: background 140ms ease, border-color 140ms ease;
+    cursor: pointer;
+  }
+
+  .pw-btn-ghost:hover {
+    background: rgba(var(--pw-accent-rgb), 0.09);
+    border-color: var(--pw-border-strong);
+  }
+
+  .pw-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.45rem 0.8rem;
+    border-radius: 0.6rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--pw-danger);
+    background: rgba(251, 77, 106, 0.09);
+    border: 1px solid rgba(251, 77, 106, 0.25);
+    transition: background 140ms ease, border-color 140ms ease;
+    cursor: pointer;
+  }
+
+  .pw-btn-danger:hover {
+    background: rgba(251, 77, 106, 0.18);
+    border-color: rgba(251, 77, 106, 0.45);
+  }
+
+  .pw-btn-solid-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.55rem 1rem;
+    border-radius: 0.65rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(135deg, #e11d48, #9f1239);
+    border: 1px solid rgba(251, 113, 133, 0.35);
+    cursor: pointer;
+  }
+
+  .pw-btn-solid-danger:hover { filter: brightness(1.12); }
+
+  /* Inputs */
+  .pw-input {
+    background: var(--pw-panel-deep);
+    border: 1px solid var(--pw-border);
+    color: var(--pw-text);
+    border-radius: 0.75rem;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .pw-input::placeholder { color: var(--pw-dim); }
+
+  .pw-input:focus {
+    border-color: rgba(var(--pw-accent-rgb), 0.55);
+    box-shadow: 0 0 0 3px rgba(var(--pw-accent-rgb), 0.12);
+  }
+
+  /* Progress bars */
+  .pw-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+  }
+
+  .pw-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--pw-accent), var(--pw-accent-2));
+    box-shadow: 0 0 12px rgba(var(--pw-accent-rgb), 0.4);
+    transition: width 500ms ease;
+  }
+
+  /* Chips, tags, feed */
+  .pw-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 0.55rem;
+    font-size: 0.75rem;
+    background: rgba(var(--pw-accent-rgb), 0.08);
+    border: 1px solid rgba(var(--pw-accent-rgb), 0.18);
+    color: var(--pw-text);
+  }
+
+  .pw-divide > * + * {
+    border-top: 1px solid var(--pw-border);
+  }
+
+  .pw-feed-row:hover {
+    background: rgba(var(--pw-accent-rgb), 0.055);
+  }
+
+  /* Live pill */
+  .pw-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 10px;
+    font-family: var(--pw-font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--pw-ok);
+    background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+  }
+
+  /* Theme switcher — active state driven purely by <html data-pw-theme> */
+  .pw-theme-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.22rem;
+    border-radius: 0.75rem;
+    background: var(--pw-panel-deep);
+    border: 1px solid var(--pw-border);
+  }
+
+  .pw-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.6rem;
+    border-radius: 0.55rem;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--pw-muted);
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 140ms ease;
+  }
+
+  .pw-theme-btn:hover { color: var(--pw-text); }
+
+  .pw-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .pw-swatch-rose { background: #f472b6; box-shadow: 0 0 8px rgba(244, 114, 182, 0.5); }
+  .pw-swatch-azure { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.5); }
+  .pw-swatch-crimson { background: #f04b55; box-shadow: 0 0 8px rgba(240, 75, 85, 0.5); }
+
+  :root[data-pw-theme="rose"] [data-pw-set="rose"],
+  :root[data-pw-theme="azure"] [data-pw-set="azure"],
+  :root[data-pw-theme="crimson"] [data-pw-set="crimson"] {
+    color: var(--pw-text);
+    background: rgba(var(--pw-accent-rgb), 0.14);
+    border-color: rgba(var(--pw-accent-rgb), 0.3);
+  }
+
+  /* Toast & modal */
+  .pw-toast {
+    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(16px);
+    animation: pwToastIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .pw-toast-info {
+    background: rgba(26, 20, 30, 0.94);
+    border: 1px solid rgba(var(--pw-accent-rgb), 0.32);
+    color: var(--pw-text);
+  }
+
+  .pw-toast-error {
+    background: rgba(38, 15, 22, 0.95);
+    border: 1px solid rgba(251, 77, 106, 0.4);
+    color: #fecdd3;
+  }
+
+  .pw-modal {
+    background: var(--pw-panel-solid);
+    border: 1px solid var(--pw-border-strong);
+    box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.85);
+    animation: pwModalIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .pw-fade-in {
+    animation: pwFadeIn 220ms ease-out;
+  }
+
+  .phx-click-loading {
+    opacity: 0.72;
+  }
+
+  details > summary {
+    list-style: none;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+  details[open] .pw-chevron {
+    transform: rotate(90deg);
+  }
+  .pw-chevron {
+    transition: transform 160ms ease;
+  }
+}
+
+@keyframes pwToastIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pwModalIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pwFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@layer components {
+  .pw-filter-active {
+    background: rgba(var(--pw-accent-rgb), 0.15);
+    color: var(--pw-accent);
+    border-color: rgba(var(--pw-accent-rgb), 0.3);
+  }
+}
+
+@media (max-width: 1023px) {
+  .pw-nav-active::before { display: none; }
+}
+
+@layer components {
+  .pw-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.42rem;
+    border-radius: 0.38rem;
+    font-size: 10px;
+    background: rgba(255, 255, 255, 0.045);
+    color: var(--pw-muted);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+  }
+}

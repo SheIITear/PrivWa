@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-pw-theme="rose">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content={get_csrf_token()} />
+    <meta name="theme-color" content="#0d090f" />
+    <.live_title default="PrivWa" suffix=" · Console" phx-no-format>{assigns[:page_title]}</.live_title>
+    <link rel="icon" type="image/svg+xml" href={~p"/images/privwa-crest.svg"} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
+    <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
+    </script>
+    <script>
+      (() => {
+        const themes = ["rose", "azure", "crimson"];
+        const applyPwTheme = (theme) => {
+          if (!themes.includes(theme)) theme = "rose";
+          document.documentElement.setAttribute("data-pw-theme", theme);
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", theme === "azure" ? "#060d17" : theme === "crimson" ? "#0b090b" : "#0d090f");
+        };
+
+        applyPwTheme(localStorage.getItem("pw:theme") || "rose");
+
+        document.addEventListener("click", (e) => {
+          const themeBtn = e.target.closest("[data-pw-set]");
+          if (themeBtn) {
+            const theme = themeBtn.getAttribute("data-pw-set");
+            localStorage.setItem("pw:theme", theme);
+            applyPwTheme(theme);
+            return;
+          }
+
+          const copyBtn = e.target.closest("[data-copy]");
+          if (copyBtn) {
+            const text = copyBtn.getAttribute("data-copy") || "";
+            const label = copyBtn.querySelector("[data-copy-label]");
+            if (navigator.clipboard && text) {
+              navigator.clipboard.writeText(text).then(() => {
+                if (label) {
+                  const prev = label.textContent;
+                  label.textContent = "Copied";
+                  copyBtn.classList.add("pw-accent-text");
+                  setTimeout(() => {
+                    label.textContent = prev;
+                    copyBtn.classList.remove("pw-accent-text");
+                  }, 1400);
+                }
+              }).catch(() => {});
+            }
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body>
+    {@inner_content}
+  </body>
+</html>
