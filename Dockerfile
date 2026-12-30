@@ -67,9 +67,24 @@ COPY codec_src ./codec_src
 COPY --from=codec /out/nim_codec ./priv/bin/nim_codec
 RUN chmod +x ./priv/bin/nim_codec
 
-# Static assets are prebuilt in priv/static (no digest manifest in prod), so
-# tailwind/esbuild do not need to run during the image build.
-RUN mix compile && mix release
+# The dashboard CSS and JS are not in git, so build them here. This has to run
+# after compiling, because Tailwind reads files the compiler generates.
+RUN mix compile
+
+# `mix tailwind.install` cannot download from GitHub: it rejects GitHub's longer
+# certificate chain. Put the binary where it looks for it instead. Keep the
+# version in step with config/config.exs.
+ARG TAILWIND_VERSION=4.3.3
+RUN case "$(dpkg --print-architecture)" in arm64) arch=arm64 ;; *) arch=x64 ;; esac \
+ && curl -fsSL "https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWIND_VERSION}/tailwindcss-linux-${arch}" \
+      -o "_build/tailwind-linux-${arch}-${TAILWIND_VERSION}" \
+ && chmod +x "_build/tailwind-linux-${arch}-${TAILWIND_VERSION}"
+RUN mix assets.setup \
+ && mix tailwind privwa --minify \
+ && mix esbuild privwa --minify \
+ && test -s priv/static/assets/css/app.css \
+ && test -s priv/static/assets/js/app.js
+RUN mix release
 
 ############################
 # Stage 3: runtime

@@ -72,7 +72,7 @@ defmodule PrivWaWeb.ApkPatchController do
             "done" ->
               links =
                 for name <- job["apks"] || [] do
-                  ~s(<li style="margin:6px 0"><a style="color:#25d366" href="/api/apk/jobs/#{id}/file/#{name}">#{Plug.HTML.html_escape(name)}</a></li>)
+                  ~s(<li style="margin:6px 0"><a href="/api/apk/jobs/#{id}/file/#{name}">#{Plug.HTML.html_escape(name)}</a></li>)
                 end
 
               base_btn =
@@ -92,7 +92,7 @@ defmodule PrivWaWeb.ApkPatchController do
 
             "error" ->
               """
-              <h1 style="color:#fb7185">Patching failed</h1>
+              <h1 style="color:#ff6166">Patching failed</h1>
               <p>#{Plug.HTML.html_escape(job["message"] || "Unknown error")}</p>
               <pre>#{Plug.HTML.html_escape(job["log_tail"] || "")}</pre>
               <p><a href="/">Back to dashboard</a></p>
@@ -109,11 +109,11 @@ defmodule PrivWaWeb.ApkPatchController do
         html = """
         <!doctype html><html><head><meta charset="utf-8"><title>PrivWa APK Patcher</title>#{refresh}
         <style>
-          body{font-family:system-ui,sans-serif;background:#121212;color:#eee;max-width:820px;margin:40px auto;padding:0 20px}
-          pre{background:#1e1e1e;padding:14px;border-radius:10px;overflow:auto;max-height:340px;font-size:12px}
-          .btn{display:inline-block;background:#25d366;color:#111;font-weight:600;text-decoration:none;padding:12px 18px;border-radius:10px;margin:4px 6px 4px 0}
-          .btn.secondary{background:#2c2c2c;color:#eee}
-          a{color:#25d366}
+          body{font-family:system-ui,sans-serif;background:#000;color:#ededed;max-width:820px;margin:40px auto;padding:0 20px}
+          pre{background:#0a0a0a;border:1px solid #333;padding:14px;border-radius:10px;overflow:auto;max-height:340px;font-size:12px}
+          .btn{display:inline-block;background:#ededed;color:#0a0a0a;font-weight:500;text-decoration:none;padding:9px 14px;border-radius:6px;margin:4px 6px 4px 0}
+          .btn.secondary{background:#1a1a1a;color:#ededed}
+          a{color:#ededed}
         </style></head><body>#{body}</body></html>
         """
 

@@ -59,7 +59,8 @@ defmodule PrivWaWeb.Endpoint do
   defp maybe_parse_body(%Plug.Conn{path_info: ["falco" | _]} = conn, _opts), do: conn
 
   # APK patcher uploads multi-hundred-MB base.apk + split APKs in one request.
-  defp maybe_parse_body(%Plug.Conn{path_info: ["api", "apk", "patch"]} = conn, opts) do
+  defp maybe_parse_body(%Plug.Conn{path_info: path} = conn, opts)
+       when path in [["api", "apk", "patch"], ["apk", "patch"]] do
     opts = Keyword.put(opts, :length, 2_500_000_000)
     Plug.Parsers.call(conn, Plug.Parsers.init(opts))
   end

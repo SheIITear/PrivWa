@@ -1,20 +1,18 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" data-pw-theme="rose">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <meta name="theme-color" content="#0c0a10" />
-    <.live_title default="PrivWa" suffix="" phx-no-format>{assigns[:page_title]}</.live_title>
-    <link rel="icon" href={~p"/favicon.ico"} sizes="any" />
-    <link rel="icon" href={~p"/favicon.ico"} sizes="any" />
-    <link rel="icon" type="image/svg+xml" href={~p"/images/privwa-crest.svg"} />
-    <link rel="apple-touch-icon" href={~p"/images/apple-touch-icon.png"} />
+    <meta name="theme-color" content="#000000" />
+    <.live_title default="PrivWa" suffix=" | PrivWa" phx-no-format>{assigns[:page_title]}</.live_title>
+    <link rel="icon" href={~p"/favicon.ico"} sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href={~p"/images/icon.svg"} />
     <link rel="apple-touch-icon" href={~p"/images/apple-touch-icon.png"} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
     <link
-      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
@@ -22,25 +20,7 @@
     </script>
     <script>
       (() => {
-        const themes = ["rose", "azure", "crimson"];
-        const applyPwTheme = (theme) => {
-          if (!themes.includes(theme)) theme = "rose";
-          document.documentElement.setAttribute("data-pw-theme", theme);
-          const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", theme === "azure" ? "#080e16" : theme === "crimson" ? "#0d090b" : "#0c0a10");
-        };
-
-        applyPwTheme(localStorage.getItem("pw:theme") || "rose");
-
         document.addEventListener("click", (e) => {
-          const themeBtn = e.target.closest("[data-pw-set]");
-          if (themeBtn) {
-            const theme = themeBtn.getAttribute("data-pw-set");
-            localStorage.setItem("pw:theme", theme);
-            applyPwTheme(theme);
-            return;
-          }
-
           const copyBtn = e.target.closest("[data-copy]");
           if (copyBtn) {
             const text = copyBtn.getAttribute("data-copy") || "";

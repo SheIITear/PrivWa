@@ -126,22 +126,23 @@ channels, catalogs, app-state, ...) around it.
   development.
 
 ### Operations
-- Web dashboard (LiveView, Basic auth) with sidebar sections:
-  - **Overview** — live server process info (OS PID, host, Elixir/OTP/ERTS,
-    schedulers, BEAM process count/run queue), CPU utilisation + load averages,
-    RAM usage (BEAM breakdown + host used/total), up/down traffic speeds,
-    uptime, top BEAM processes, and a "point clients to this server" card with
-    the public domain, registration base URL, Noise CA root and registration
-    public key.
-  - **Accounts** — per-account cards with primary/companion devices; delete
-    account (single/all), remove companion device, kick session, clear queue.
-  - **Groups** — searchable group list with members; delete group (single/all).
+- Web dashboard (LiveView, password sign-in) with sidebar sections:
+  - **Overview** — public endpoint, anything waiting on you (pairing codes, OTP
+    codes, errors, high CPU/memory), a 5-minute traffic chart and online accounts.
+  - **System** — CPU, load and memory, uptime, stanza/codec totals, server
+    process info and the largest BEAM processes.
+  - **Accounts** — searchable list with online / messages-waiting filters; open
+    an account to disconnect or unlink devices, clear its queue or delete it.
+  - **Groups** — searchable group list; open a group for its members and invite
+    code, or to delete it.
   - **Pairing & OTP** — pending pairing approvals, pending mobile OTP codes
     (delete / clear all).
   - **Media** — stored blobs with delete (single/all).
-  - **Live traffic** — decoded stanza stream with pause/clear.
+  - **Client setup** — public keys and URLs, APK patcher and WA Web connector.
+  - **Live traffic** — decoded stanza stream: filter by direction, type, number or
+    stanza ID, open a stanza to read all of it, pause/clear.
   - **Console** — live server log output (level filter, search, pause, clear).
-  - **Tools** — stanza injector, outbound webhook URL, danger zone.
+  - **Tools** — send a test message, set the webhook URL, delete all data of one kind.
   Destructive actions go through an in-app confirmation modal.
 - Admin HTTP API (Basic auth) for accounts, devices, groups, media, prekeys,
   newsletters, queues, app-state, webhooks and resets.
@@ -165,7 +166,7 @@ channels, catalogs, app-state, ...) around it.
 | Wire protocol | WhatsApp Noise (XX / IK / XXfallback), WABinary, protobuf payloads, MEX GraphQL-over-IQ, usync, app-state sync |
 | Storage | **DETS** tables (durable) + **ETS** caches/indexes; periodic sync, lock-free cached writes with dirty tracking |
 | Concurrency | OTP GenServers, DynamicSupervisor for sessions, partitioned Registry, Task.Supervisor, `:persistent_term`; `:os_mon` (`cpu_sup`/`memsup`) for host CPU/RAM metrics |
-| Assets | Tailwind CSS 4 + esbuild + Heroicons/DaisyUI (prebuilt static assets in the image) |
+| Assets | Tailwind CSS 4 + esbuild + Heroicons/DaisyUI (built during the Docker image build) |
 | Packaging | Docker multi-stage build (Nim codec → Elixir release → slim runtime), Docker Compose |
 | Tunnelling | Pinggy raw TCP over SSH (default, free, no account) or ngrok (optional profile) |
 | Testing | ExUnit + external client harnesses (mobile OTP/DM, companion linking, feature coverage, media, offline queue, receipts) |
@@ -252,7 +253,7 @@ python3 -c 'import secrets; print("SECRET_KEY_BASE=" + secrets.token_urlsafe(48)
 `.env` minimum required settings:
 
 - `WA_API_PASSWORD` — strong dashboard/API password (>= 12 chars; production refuses `"testing"`).
-- `SECRET_KEY_BASE` — random secret for session cookies.
+- `SECRET_KEY_BASE` — random secret that signs dashboard logins (>= 64 chars; the server refuses to start without your own value).
 
 ### 2. Build and start
 
@@ -283,28 +284,29 @@ curl -s --noproxy '*' "http://127.0.0.1:17000/api/noise" | python3 -m json.tool
 
 ### 3. Dashboard
 
-Open `http://localhost:17000/` (host loopback mux) or `http://<PUBLIC_HOST:PORT>/` (the tunnel endpoint from `docker compose logs tunnel`) and log in with HTTP Basic auth: username `admin` (any non-empty user), password `WA_API_PASSWORD`.
+Open `http://localhost:17000/` (host loopback mux) or `http://<PUBLIC_HOST:PORT>/` (the tunnel endpoint from `docker compose logs tunnel`) and sign in with `WA_API_PASSWORD`. A sign-in lasts a week, and ends early if you change the password.
 
 The dashboard is split into sidebar sections — `?tab=overview`, `accounts`,
-`groups`, `pairings`, `media`, `traffic`, `console`, `apk`, `tools`:
+`groups`, `pairings`, `media`, `traffic`, `console`, `system`, `apk`, `tools`:
 
-- **Overview** shows live server resources (process info, CPU/load, RAM,
-  up/down speeds, uptime, top BEAM processes) and the **"Point clients to
-  this server"** card — copy the public domain there to configure clients.
+- **Overview** shows the public endpoint to copy into clients, what needs
+  attention, live traffic and who is online.
+- **System** shows server resources (CPU/load, RAM, uptime, BEAM processes).
 - **Accounts / Groups / Media / Pairing & OTP** allow searching and deleting
   accounts, companion devices, groups, pending OTP codes and media blobs
   (with a confirmation modal).
 - **Console** streams the server's log output live (filter by level, search,
   pause, clear).
-- **APK Patcher** uploads stock WhatsApp APKs, patches them for this server's
-  public endpoint inside Docker, and returns the patched APK(s) for download.
+- **Client setup** has the server keys and URLs. It also takes stock WhatsApp
+  APKs, patches them for this server's public endpoint inside Docker, and
+  returns the patched APK(s) for download.
 
 ### 4. Patch WhatsApp APKs from the Web UI (Docker)
 
 PrivWa and its Docker image contain **only the APK patcher and compiled patch payloads** — no WhatsApp APK or WhatsApp client code is bundled. You supply your own stock WhatsApp APKs at patch time:
 
 1. Extract your stock WhatsApp bundle (APKM / splits) on your computer so you have `base.apk` and the split APKs (`split_config.arm64_v8a.apk`, `split_i18n_en.apk`, etc.). **Do not use an already-modified build** — start from stock.
-2. Open the dashboard → **APK Patcher** (`/?tab=apk`).
+2. Open the dashboard → **Client setup** (`/?tab=apk`).
 3. Select `base.apk` **and** the split APKs (or just `base.apk` if you only need the patched base), click **Upload & patch APK**.
 4. The status page refreshes automatically while `apktool` rebuilds and signs everything with the server's PrivWa keystore. When done click **Download patched APK** (single `base`) or **Download all APKs (.zip)** (all signed splits + install notes).
 
@@ -413,7 +415,7 @@ All runtime settings are environment variables (see `.env.example`).
 
 | Variable | Default | Description |
 |---|---|---|
-| `WA_API_PASSWORD` | `testing` (dev only) | Dashboard/API Basic-auth password. **Required in prod/Docker; must be >= 12 chars and not `testing`.** |
+| `WA_API_PASSWORD` | `testing` (dev only) | Dashboard sign-in and API Basic-auth password. **Required in prod/Docker; must be >= 12 chars and not `testing`.** |
 | `WA_DATA_DIR` | `priv/data` | DETS storage directory |
 | `WA_CERTS_DIR` | `priv/certs` | TLS certificate directory |
 | `WA_TLS_CERT` / `WA_TLS_KEY` | `localhost.crt` / `localhost.key` | Override TLS cert/key paths |
@@ -449,7 +451,7 @@ All runtime settings are environment variables (see `.env.example`).
 | `NGROK_AUTHTOKEN` / `NGROK_REGION` | — | ngrok profile credentials/region |
 | `WA_DATA_DIR_HOST` | `./priv/data` | Host directory mounted as `/app/data` |
 | `WA_HOST_BIND` / `WA_HOST_MUX_PORT` | `127.0.0.1` / `17000` | Loopback publish of the container mux |
-| `SECRET_KEY_BASE` | dev default (Docker) | Phoenix secret; set a random value in production |
+| `SECRET_KEY_BASE` | — | Signs dashboard logins. **Required in prod/Docker; must be your own random value of >= 64 chars.** |
 | `PHX_HOST` | `localhost` | Phoenix URL host |
 
 ---
@@ -473,9 +475,10 @@ All runtime settings are environment variables (see `.env.example`).
 
 ### Authenticated (HTTP Basic auth: `admin` / `WA_API_PASSWORD`)
 
+The dashboard itself (`GET /`) uses the sign-in page instead of Basic auth.
+
 | Method & path | Purpose |
 |---|---|
-| `GET /` | LiveView dashboard (`?tab=overview\|accounts\|groups\|pairings\|media\|traffic\|console\|tools`) |
 | `GET /api/stats` | Metrics summary + connected JIDs + Noise keys |
 | `GET /api/traffic/recent` | Recent decoded stanzas (ring buffer) |
 | `GET /api/pairings`, `GET /api/pairing/codes`, `POST /api/pairings/:ref/approve` | Companion pairing inspection/approval |
@@ -508,7 +511,7 @@ mix phx.server               # HTTP :4000, HTTPS :4443, mobile Noise :5222
 mix test                     # unit/controller tests
 ```
 
-Dashboard: <http://localhost:4000> (Basic auth, password `WA_API_PASSWORD`,
+Dashboard: <http://localhost:4000> (password `WA_API_PASSWORD`,
 default `testing`). Dev logging is at `:info` (no per-request `[debug]`
 params dumps); the same log lines are streamed to the dashboard **Console**
 tab, and `/falco/*` analytics bodies are skipped by the JSON body parser.
@@ -578,7 +581,7 @@ notifications. See `docs/FEATURE_GAPS.md` for the detailed per-area report.
   before storage; pending-identity uploads must carry the expected identity.
 - **OTP hardening** — code reuse window, per-code attempt limit, per-window
   failure limit and per-phone registration lock.
-- **Panel protection** — dashboard/API require HTTP Basic auth; production
+- **Panel protection** — the dashboard has a password sign-in and the API requires HTTP Basic auth; production
   refuses to boot with a missing/weak/`testing` `WA_API_PASSWORD`.
 - **Payload privacy** — E2EE message content is relayed opaquely; the server
   never decrypts message payloads.
@@ -621,7 +624,7 @@ notifications. See `docs/FEATURE_GAPS.md` for the detailed per-area report.
 ├── priv/
 │   ├── certs/                 # TLS cert/key (replace for production)
 │   ├── web_shim/              # bundled WA Web connector (served at /connect_private_server.js)
-│   ├── static/                # prebuilt dashboard assets
+│   ├── static/                # icons, plus built CSS/JS in assets/ (gitignored)
 │   └── data/                  # DETS tables at runtime (gitignored)
 ├── assets/                    # Tailwind/esbuild sources
 ├── test/                      # ExUnit tests

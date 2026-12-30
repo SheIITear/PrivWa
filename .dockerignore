@@ -16,6 +16,7 @@ priv/data-*
 priv/bin
 priv/harness
 priv/static/cache_manifest.json
+priv/static/assets
 assets/node_modules
 apk_patcher/keystore
 apk_patcher/__pycache__
