@@ -219,22 +219,18 @@ defmodule PrivWaWeb.DashboardLive do
           <div>
             <div class="flex items-center gap-3">
               <h1 class="text-lg font-semibold tracking-tight">{tab_title(@tab)}</h1>
-              <span class="pw-live-pill"><span class="size-1.5 rounded-full bg-emerald-400 pw-live-dot"></span>
-              live</span>
+              <span class="text-xs pw-dim-text">
+                <span class="pw-text font-medium">{@summary.active_connections}</span>
+                online <span class="mx-1.5">/</span>
+                <span class="pw-text font-medium">{length(@accounts)}</span> accounts
+              </span>
             </div>
-            <p class="text-xs pw-muted-text mt-0.5">{tab_subtitle(@tab)}</p>
+            <%= if tab_subtitle(@tab) do %>
+              <p class="text-xs pw-muted-text mt-0.5">{tab_subtitle(@tab)}</p>
+            <% end %>
           </div>
 
           <div class="flex flex-wrap items-center gap-3">
-            <div class="hidden xl:flex items-center gap-2.5 text-xs pw-muted-text mr-1">
-              <span class="px-2.5 py-1.5 rounded-lg pw-panel-deep">
-                <span class="pw-text font-semibold">{@summary.active_connections}</span> online
-              </span>
-              <span class="px-2.5 py-1.5 rounded-lg pw-panel-deep">
-                <span class="pw-text font-semibold">{length(@accounts)}</span> accounts
-              </span>
-            </div>
-
             <div class="pw-theme-switch" role="group" aria-label="Color theme">
               <button type="button" class="pw-theme-btn" data-pw-set="rose" title="Rose">
                 <span class="pw-swatch pw-swatch-rose"></span><span>Rose</span>
@@ -249,7 +245,7 @@ defmodule PrivWaWeb.DashboardLive do
           </div>
         </header>
 
-        <main class="flex-1 p-5 sm:p-7">
+        <main class="flex-1 px-5 sm:px-7 pt-3.5 pb-7">
           <div id={"pw-panel-#{@tab}"} class="max-w-[1480px] mx-auto pw-fade-in">
             <%= case @tab do %>
               <% "overview" -> %>
@@ -418,11 +414,8 @@ defmodule PrivWaWeb.DashboardLive do
       </div>
 
       <%!-- Client endpoint / domain --%>
-      <div class="pw-panel rounded-2xl p-5 sm:p-6 relative overflow-hidden">
-        <div class="absolute inset-x-0 top-0 h-[2px] pw-accent-bar opacity-80"></div>
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
-          <h2 class="text-sm font-semibold">Point clients to this server</h2>
-        </div>
+      <div class="pw-panel rounded-2xl p-5 sm:p-6">
+        <h2 class="text-sm font-semibold mb-5">Point clients to this server</h2>
 
         <div class="grid md:grid-cols-2 gap-4 text-xs">
           <div class="pw-panel-deep rounded-xl p-4">
@@ -454,9 +447,6 @@ defmodule PrivWaWeb.DashboardLive do
             </div>
           </div>
         </div>
-        <p class="text-[11px] pw-dim-text mt-4">
-          Point the client app to this domain. Registration and media traffic are served through it.
-        </p>
       </div>
 
       <%!-- Traffic stats + online accounts --%>
@@ -518,40 +508,30 @@ defmodule PrivWaWeb.DashboardLive do
         </div>
       </div>
 
-      <div class="grid sm:grid-cols-3 gap-4">
+      <div class="pw-panel rounded-2xl grid sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
         <a
           href={~p"/?tab=pairings"}
           phx-click={JS.push("switch_tab", value: %{tab: "pairings"})}
-          class="pw-panel pw-panel-hover rounded-2xl p-5 block group"
+          class="px-5 py-4 flex items-center justify-between hover:bg-white/[0.02] transition"
         >
-          <div class="flex items-center justify-between">
-            <span class="pw-stat-value">{length(@pairings)}</span>
-            <span class="pw-badge">Pairings</span>
-          </div>
-          <div class="text-xs pw-muted-text mt-2">Pending pairing approvals</div>
+          <span class="text-xs pw-muted-text">Pending pairing approvals</span>
+          <span class="pw-badge">{length(@pairings)}</span>
         </a>
         <a
           href={~p"/?tab=pairings"}
           phx-click={JS.push("switch_tab", value: %{tab: "pairings"})}
-          class="pw-panel pw-panel-hover rounded-2xl p-5 block group"
+          class="px-5 py-4 flex items-center justify-between hover:bg-white/[0.02] transition"
         >
-          <div class="flex items-center justify-between">
-            <span class="pw-stat-value pw-accent-2-text">{length(@mobile_regs)}</span>
-            <span class="pw-badge">OTP codes</span>
-          </div>
-          <div class="text-xs pw-muted-text mt-2">Mobile OTP codes in flight</div>
+          <span class="text-xs pw-muted-text">Mobile OTP codes in flight</span>
+          <span class="pw-badge">{length(@mobile_regs)}</span>
         </a>
         <a
           href={~p"/?tab=groups"}
           phx-click={JS.push("switch_tab", value: %{tab: "groups"})}
-          class="pw-panel pw-panel-hover rounded-2xl p-5 block group"
+          class="px-5 py-4 flex items-center justify-between hover:bg-white/[0.02] transition"
         >
-          <div class="flex items-center justify-between">
-            <span class="pw-stat-value">{length(@groups)}
-            <span class="pw-dim-text">/</span> {@media_count}</span>
-            <span class="pw-badge">Storage</span>
-          </div>
-          <div class="text-xs pw-muted-text mt-2">Groups and media blobs</div>
+          <span class="text-xs pw-muted-text">Groups and media blobs</span>
+          <span class="pw-badge">{length(@groups)} / {@media_count}</span>
         </a>
       </div>
     </div>
@@ -1811,7 +1791,7 @@ defmodule PrivWaWeb.DashboardLive do
   defp tab_title(tab),
     do: Enum.find_value(@nav, tab, fn {id, label} -> if id == tab, do: label end)
 
-  defp tab_subtitle("overview"), do: "Server vitals, client endpoints and runtime health"
+  defp tab_subtitle("overview"), do: nil
 
   defp tab_subtitle("accounts"),
     do: "Registered numbers, linked companion devices and offline queues"
