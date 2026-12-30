@@ -122,12 +122,26 @@ defmodule PrivWaWeb.WaWebShimController do
         conn |> put_status(404) |> send_resp(404, "connect_private_server.js not found on server")
 
       path ->
+        origin = default_priv_server_origin()
+        env_key = {origin, file_mtime(path)}
+        cache_key = {__MODULE__, :script_cache}
+
         body =
-          File.read!(path)
-          |> String.replace(
-            "privServer: 'http://127.0.0.1:4000'",
-            "privServer: '#{default_priv_server_origin()}'"
-          )
+          case :persistent_term.get(cache_key, nil) do
+            {^path, ^env_key, cached} ->
+              cached
+
+            _ ->
+              rendered =
+                File.read!(path)
+                |> String.replace(
+                  "privServer: 'http://127.0.0.1:4000'",
+                  "privServer: '#{origin}'"
+                )
+
+              :persistent_term.put(cache_key, {path, env_key, rendered})
+              rendered
+          end
 
         conn
         |> put_resp_header(
@@ -136,6 +150,13 @@ defmodule PrivWaWeb.WaWebShimController do
         )
         |> put_resp_content_type("text/plain")
         |> send_resp(200, body)
+    end
+  end
+
+  defp file_mtime(path) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{mtime: mtime}} -> mtime
+      _ -> 0
     end
   end
 

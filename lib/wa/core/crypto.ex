@@ -5,38 +5,55 @@ defmodule WA.Core.Crypto do
   alias WA.Core.Store
   @config_key "server_crypto"
   @cert_lifetime_seconds 10 * 365 * 24 * 3600
+  @cache_key {__MODULE__, :crypto}
 
+  @doc """
+  Returns the server crypto material, cached in `:persistent_term` after the
+  first load. Building the cert chain costs several codec calls (2 randomized
+  XEdDSA signs + 3 protobuf encodes) and previously also triggered a DETS write
+  on every call; the material only changes on first boot / legacy upgrade.
+  """
   def ensure! do
-    case Store.get(:config, @config_key) do
-      nil ->
-        crypto = generate()
-        store_crypto!(crypto)
-        crypto
-
-      encoded ->
-        crypto = decode(encoded)
-        chain = build_cert_chain(crypto)
-        changed = crypto.registration == nil or crypto.mobile_cert == nil or crypto.cert_chain != chain
-
-        crypto =
-          if crypto.registration == nil do
-            %{crypto | registration: generate_keypair()}
-          else
-            crypto
-          end
-
-        crypto =
-          if crypto.mobile_cert == nil do
-            %{crypto | mobile_cert: build_mobile_cert(crypto.root, crypto.static)}
-          else
-            crypto
-          end
-
-        crypto = %{crypto | cert_chain: chain}
-
-        if changed, do: store_crypto!(crypto)
-        crypto
+    case :persistent_term.get(@cache_key, nil) do
+      nil -> load_and_cache!()
+      crypto -> crypto
     end
+  end
+
+  @doc "Drop the in-memory crypto cache (tests / explicit key rotation)."
+  def clear_cache do
+    _ = :persistent_term.erase(@cache_key)
+    :ok
+  end
+
+  defp load_and_cache! do
+    crypto =
+      case Store.get(:config, @config_key) do
+        nil ->
+          crypto = generate()
+          store_crypto!(crypto)
+          crypto
+
+        encoded ->
+          stored = decode(encoded)
+
+          if stored.registration == nil or stored.mobile_cert == nil or stored.cert_chain == "" do
+            crypto = %{
+              stored
+              | registration: stored.registration || generate_keypair(),
+                mobile_cert: stored.mobile_cert || build_mobile_cert(stored.root, stored.static)
+            }
+
+            crypto = %{crypto | cert_chain: build_cert_chain(crypto)}
+            store_crypto!(crypto)
+            crypto
+          else
+            stored
+          end
+      end
+
+    :persistent_term.put(@cache_key, crypto)
+    crypto
   end
 
   # Persist server root/registration keys synchronously to DETS immediately.
@@ -52,6 +69,7 @@ defmodule WA.Core.Crypto do
       _ = :dets.sync(:wa_config)
     end
 
+    :persistent_term.put(@cache_key, crypto)
     :ok
   end
 
@@ -169,11 +187,9 @@ defmodule WA.Core.Crypto do
   # CertChain.NoiseCertificate.Details in canonical protobuf field order:
   # 1 serial, 2 issuerSerial, 3 key, 4 notBefore, 5 notAfter.
   defp cert_details(serial, issuer_serial, key, not_before, not_after) do
-    <<0x08, pb_varint(serial)::binary,
-      0x10, pb_varint(issuer_serial)::binary,
-      0x1A, pb_varint(byte_size(key))::binary, key::binary,
-      0x20, pb_varint(not_before)::binary,
-      0x28, pb_varint(not_after)::binary>>
+    <<0x08, pb_varint(serial)::binary, 0x10, pb_varint(issuer_serial)::binary, 0x1A,
+      pb_varint(byte_size(key))::binary, key::binary, 0x20, pb_varint(not_before)::binary, 0x28,
+      pb_varint(not_after)::binary>>
   end
 
   defp pb_varint(v) when v < 0x80, do: <<v>>

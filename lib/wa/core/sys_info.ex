@@ -11,7 +11,38 @@ defmodule WA.Core.SysInfo do
     * `:top_procs` — include the top-8 BEAM processes by memory (default true;
       pass false on fast refresh ticks since it walks every process).
   """
+  @base_cache_ttl_ms 1000
+  @top_cache_ttl_ms 2000
+
   def snapshot(opts \\ []) do
+    base = cached(:base, @base_cache_ttl_ms, fn -> compute_base() end)
+
+    top =
+      if Keyword.get(opts, :top_procs, true),
+        do: cached(:top_procs, @top_cache_ttl_ms, fn -> top_processes(8) end),
+        else: []
+
+    Map.put(base, :top_procs, top)
+  end
+
+  # Short-lived cache: SysInfo.snapshot/1 runs on every dashboard render/tick
+  # and walking every BEAM process (top_processes/1) costs milliseconds.
+  defp cached(key, ttl_ms, fun) do
+    k = {__MODULE__, :cache, key}
+    now = System.monotonic_time(:millisecond)
+
+    case :persistent_term.get(k, nil) do
+      {ts, value} when now - ts < ttl_ms ->
+        value
+
+      _ ->
+        value = fun.()
+        :persistent_term.put(k, {now, value})
+        value
+    end
+  end
+
+  defp compute_base do
     ensure_os_mon()
     static = static_info()
     mem = :erlang.memory()
@@ -39,8 +70,7 @@ defmodule WA.Core.SysInfo do
       cpu_util: cpu_util,
       load1: load1,
       load5: load5,
-      load15: load15,
-      top_procs: if(Keyword.get(opts, :top_procs, true), do: top_processes(8), else: [])
+      load15: load15
     }
   end
 
@@ -119,7 +149,9 @@ defmodule WA.Core.SysInfo do
     {util, l1, l5, l15} =
       try do
         {u, a1, a5, a15} = try_cpu_util()
-        {u, load_avg(a1) || load_avg_file(0), load_avg(a5) || load_avg_file(1), load_avg(a15) || load_avg_file(2)}
+
+        {u, load_avg(a1) || load_avg_file(0), load_avg(a5) || load_avg_file(1),
+         load_avg(a15) || load_avg_file(2)}
       rescue
         _ -> {nil, load_avg_file(0), load_avg_file(1), load_avg_file(2)}
       catch
@@ -132,14 +164,43 @@ defmodule WA.Core.SysInfo do
   # Compute real CPU % over the interval since the previous snapshot from /proc/stat
   # (cpu_sup.util/0 averages over its own ~60s sample window, so 1s ticks looked frozen).
   defp try_cpu_util do
-    l1 = try do apply(:cpu_sup, :avg1, []) rescue _ -> nil catch _, _ -> nil end
-    l5 = try do apply(:cpu_sup, :avg5, []) rescue _ -> nil catch _, _ -> nil end
-    l15 = try do apply(:cpu_sup, :avg15, []) rescue _ -> nil catch _, _ -> nil end
+    l1 =
+      try do
+        apply(:cpu_sup, :avg1, [])
+      rescue
+        _ -> nil
+      catch
+        _, _ -> nil
+      end
+
+    l5 =
+      try do
+        apply(:cpu_sup, :avg5, [])
+      rescue
+        _ -> nil
+      catch
+        _, _ -> nil
+      end
+
+    l15 =
+      try do
+        apply(:cpu_sup, :avg15, [])
+      rescue
+        _ -> nil
+      catch
+        _, _ -> nil
+      end
 
     case File.read("/proc/stat") do
       {:ok, data} ->
         [line | _] = String.split(data, "\n", trim: true)
-        nums = line |> String.split(~r/\s+/, trim: true) |> Enum.drop(1) |> Enum.map(&String.to_integer/1)
+
+        nums =
+          line
+          |> String.split(~r/\s+/, trim: true)
+          |> Enum.drop(1)
+          |> Enum.map(&String.to_integer/1)
+
         total = Enum.sum(nums)
         idle = Enum.at(nums, 3, 0) + Enum.at(nums, 4, 0)
         prev_key = {__MODULE__, :proc_stat_prev}
@@ -147,7 +208,11 @@ defmodule WA.Core.SysInfo do
         util =
           case :persistent_term.get(prev_key, nil) do
             {pt, pi} when total > pt ->
-              Float.round(min(max((total - pt - (idle - pi)) / max(total - pt, 1) * 100.0, 0.0), 100.0), 1)
+              Float.round(
+                min(max((total - pt - (idle - pi)) / max(total - pt, 1) * 100.0, 0.0), 100.0),
+                1
+              )
+
             _ ->
               0.0
           end
@@ -168,7 +233,9 @@ defmodule WA.Core.SysInfo do
           {v, _} -> Float.round(v, 2)
           _ -> nil
         end
-      _ -> nil
+
+      _ ->
+        nil
     end
   end
 

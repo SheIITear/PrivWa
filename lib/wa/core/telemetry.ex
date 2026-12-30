@@ -29,8 +29,12 @@ defmodule WA.Core.Telemetry do
 
   def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
 
-  def record_bytes(:rx, n) when is_integer(n) and n > 0, do: :counters.add(counters(), @rx_bytes, n)
-  def record_bytes(:tx, n) when is_integer(n) and n > 0, do: :counters.add(counters(), @tx_bytes, n)
+  def record_bytes(:rx, n) when is_integer(n) and n > 0,
+    do: :counters.add(counters(), @rx_bytes, n)
+
+  def record_bytes(:tx, n) when is_integer(n) and n > 0,
+    do: :counters.add(counters(), @tx_bytes, n)
+
   def record_bytes(_, _), do: :ok
 
   def record_codec(_op, us, ok) when is_integer(us) do
@@ -55,7 +59,23 @@ defmodule WA.Core.Telemetry do
   end
 
   def reset, do: GenServer.call(__MODULE__, :reset)
-  def summary, do: GenServer.call(__MODULE__, :summary)
+
+  @doc """
+  Lock-free metrics snapshot (reads counters/atomics/ETS directly in the caller
+  process). Previously this was a GenServer.call that also recomputed and sorted
+  the 1000-sample latency ring inside the single Telemetry process, serializing
+  `/api/stats` callers behind stanza accounting.
+  """
+  def summary do
+    case :ets.lookup(@state, :rates) do
+      [{:rates, {started_at, rx_rate, tx_rate, msg_rate}}] ->
+        snapshot_values(started_at, rx_rate, tx_rate, msg_rate)
+
+      _ ->
+        snapshot_values(System.monotonic_time(:millisecond), 0.0, 0.0, 0.0)
+    end
+  end
+
   def recent(limit \\ 50, jid \\ nil), do: GenServer.call(__MODULE__, {:recent, limit, jid})
 
   def subscribe, do: Phoenix.PubSub.subscribe(WA.PubSub, @topic)
@@ -85,9 +105,25 @@ defmodule WA.Core.Telemetry do
   def init(:ok) do
     Process.flag(:trap_exit, true)
 
-    :ets.new(@metrics, [:named_table, :public, :set, read_concurrency: true, write_concurrency: true, decentralized_counters: true])
+    :ets.new(@metrics, [
+      :named_table,
+      :public,
+      :set,
+      read_concurrency: true,
+      write_concurrency: true,
+      decentralized_counters: true
+    ])
+
     :ets.new(@state, [:named_table, :public, :set, read_concurrency: true])
-    :ets.new(@connections, [:named_table, :public, :set, read_concurrency: true, write_concurrency: true, decentralized_counters: true])
+
+    :ets.new(@connections, [
+      :named_table,
+      :public,
+      :set,
+      read_concurrency: true,
+      write_concurrency: true,
+      decentralized_counters: true
+    ])
 
     :persistent_term.put(@counters_key, :counters.new(5, [:write_concurrency]))
     :persistent_term.put(@latency_key, :atomics.new(@latency_window + 1, signed: true))
@@ -105,6 +141,12 @@ defmodule WA.Core.Telemetry do
     }
 
     :ets.insert(@state, {:summary, snapshot(state)})
+
+    :ets.insert(
+      @state,
+      {:rates, {state.started_at, state.rx_rate, state.tx_rate, state.msg_rate}}
+    )
+
     Process.send_after(self(), :tick, 1000)
     {:ok, state}
   end
@@ -123,7 +165,10 @@ defmodule WA.Core.Telemetry do
 
     full =
       entry
-      |> Map.put_new(:timestamp, DateTime.utc_now() |> DateTime.truncate(:millisecond) |> DateTime.to_iso8601())
+      |> Map.put_new(
+        :timestamp,
+        DateTime.utc_now() |> DateTime.truncate(:millisecond) |> DateTime.to_iso8601()
+      )
       |> Map.put(:seq, seq)
       |> Map.put(:type, type)
       |> Map.put_new(:bytes, 0)
@@ -194,6 +239,12 @@ defmodule WA.Core.Telemetry do
     }
 
     :ets.insert(@state, {:summary, snapshot(fresh)})
+
+    :ets.insert(
+      @state,
+      {:rates, {fresh.started_at, fresh.rx_rate, fresh.tx_rate, fresh.msg_rate}}
+    )
+
     {:reply, :ok, fresh}
   end
 
@@ -235,6 +286,12 @@ defmodule WA.Core.Telemetry do
     }
 
     :ets.insert(@state, {:summary, snapshot(state)})
+
+    :ets.insert(
+      @state,
+      {:rates, {state.started_at, state.rx_rate, state.tx_rate, state.msg_rate}}
+    )
+
     Process.send_after(self(), :tick, 1000)
     {:noreply, state}
   end
@@ -249,6 +306,10 @@ defmodule WA.Core.Telemetry do
   end
 
   defp snapshot(state) do
+    snapshot_values(state.started_at, state.rx_rate, state.tx_rate, state.msg_rate)
+  end
+
+  defp snapshot_values(started_at, rx_rate, tx_rate, msg_rate) do
     c = counters()
     latency = latency()
     count = min(:atomics.get(latency, 1), @latency_window)
@@ -261,15 +322,15 @@ defmodule WA.Core.Telemetry do
       rx_total: rx_total,
       tx_total: tx_total,
       total_bytes: rx_total + tx_total,
-      rx_kbps: Float.round(state.rx_rate, 2),
-      tx_kbps: Float.round(state.tx_rate, 2),
+      rx_kbps: Float.round(rx_rate, 2),
+      tx_kbps: Float.round(tx_rate, 2),
       msg_total: :counters.get(c, @messages),
-      msg_per_sec: Float.round(state.msg_rate, 2),
+      msg_per_sec: Float.round(msg_rate, 2),
       codec_total: :counters.get(c, @codec_total),
       codec_errors: :counters.get(c, @codec_errors),
       codec_p50_us: percentile(sorted, 0.50),
       codec_p95_us: percentile(sorted, 0.95),
-      uptime_ms: System.monotonic_time(:millisecond) - state.started_at
+      uptime_ms: System.monotonic_time(:millisecond) - started_at
     }
   end
 

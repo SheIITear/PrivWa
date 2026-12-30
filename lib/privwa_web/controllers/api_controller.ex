@@ -16,16 +16,17 @@ defmodule PrivWaWeb.APIController do
   @doc "Public: Noise CA root public key + fallback flag (no user/server state)."
   def noise(conn, _params) do
     {tcp_host, tcp_port} = public_endpoint()
+    crypto = WA.Core.Crypto.ensure!()
 
     json(conn, %{
-      ca_root_public: WA.Core.Crypto.root_public_hex(),
-      registration_public: WA.Core.Crypto.registration_public_hex(),
+      ca_root_public: Base.encode16(crypto.root.public, case: :lower),
+      registration_public: Base.encode16(crypto.registration.public, case: :lower),
       registration_base_url: mobile_registration_base_url(),
       mobile_tcp_host: tcp_host,
       mobile_tcp_port: tcp_port,
       public_host: public_host(),
       force_fallback: Application.get_env(:privwa, :noise_force_fallback, false),
-      cert_chain: Base.encode64(WA.Core.Crypto.ensure!().cert_chain)
+      cert_chain: Base.encode64(crypto.cert_chain)
     })
   end
 
@@ -114,13 +115,14 @@ defmodule PrivWaWeb.APIController do
 
   def stats(conn, _params) do
     summary = WA.Core.Telemetry.summary()
+    crypto = WA.Core.Crypto.ensure!()
 
     json(conn, %{
       summary: summary,
       connected_jids: WA.Core.Telemetry.connected_jids(),
       noise: %{
-        ca_root_public: WA.Core.Crypto.root_public_hex(),
-        registration_public: WA.Core.Crypto.registration_public_hex(),
+        ca_root_public: Base.encode16(crypto.root.public, case: :lower),
+        registration_public: Base.encode16(crypto.registration.public, case: :lower),
         force_fallback: Application.get_env(:privwa, :noise_force_fallback, false)
       }
     })
