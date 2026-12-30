@@ -1,5 +1,4 @@
 defmodule PrivWaWeb.WaWebShimController do
-
   use PrivWaWeb, :controller
 
   @html """
@@ -123,10 +122,34 @@ defmodule PrivWaWeb.WaWebShimController do
         conn |> put_status(404) |> send_resp(404, "connect_private_server.js not found on server")
 
       path ->
+        body =
+          File.read!(path)
+          |> String.replace(
+            "privServer: 'http://127.0.0.1:4000'",
+            "privServer: '#{default_priv_server_origin()}'"
+          )
+
         conn
-        |> put_resp_header("content-disposition", ~s(attachment; filename="connect_private_server.js"))
+        |> put_resp_header(
+          "content-disposition",
+          ~s(attachment; filename="connect_private_server.js")
+        )
         |> put_resp_content_type("text/plain")
-        |> send_resp(200, File.read!(path))
+        |> send_resp(200, body)
+    end
+  end
+
+  # Default origin the pasted WA Web connector uses to discover /api/noise and
+  # open its helper popup when running locally against Docker.
+  defp default_priv_server_origin do
+    case System.get_env("WA_LOCAL_MUX_PORT") do
+      port when is_binary(port) and port != "" ->
+        bind = System.get_env("WA_LOCAL_MUX_BIND", "127.0.0.1")
+        host = if bind in ["", "0.0.0.0", "::"], do: "127.0.0.1", else: bind
+        "http://" <> host <> ":" <> port
+
+      _ ->
+        "http://127.0.0.1:" <> Integer.to_string(Application.get_env(:privwa, :http_port, 4000))
     end
   end
 end

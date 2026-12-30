@@ -69,6 +69,7 @@ defmodule PrivWaWeb.Router do
     pipe_through :api
 
     get "/noise", APIController, :noise
+    get "/simulated_accounts", APIController, :simulated_accounts
   end
 
   scope "/", PrivWaWeb do

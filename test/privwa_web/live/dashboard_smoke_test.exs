@@ -42,6 +42,7 @@ defmodule PrivWaWeb.DashboardSmokeTest do
     assert render(view) =~ ~s(value="1555")
 
     view |> element(~s(nav a[href="/?tab=traffic"])) |> render_click()
+
     entry = %{
       seq: 999_999,
       dir: :in,
@@ -107,5 +108,27 @@ defmodule PrivWaWeb.DashboardSmokeTest do
     view |> element(~s(button[phx-value-jid="#{group_jid}"])) |> render_click()
     view |> element(~s(button[phx-click="confirm_action"])) |> render_click()
     assert WA.Features.Groups.get(group_jid) == nil
+  end
+
+  test "served WA Web shim script injects Docker host mux port instead of hardcoded 4000" do
+    old_port = System.get_env("WA_LOCAL_MUX_PORT")
+    old_bind = System.get_env("WA_LOCAL_MUX_BIND")
+    System.put_env("WA_LOCAL_MUX_PORT", "17888")
+    System.put_env("WA_LOCAL_MUX_BIND", "0.0.0.0")
+
+    on_exit(fn ->
+      if old_port,
+        do: System.put_env("WA_LOCAL_MUX_PORT", old_port),
+        else: System.delete_env("WA_LOCAL_MUX_PORT")
+
+      if old_bind,
+        do: System.put_env("WA_LOCAL_MUX_BIND", old_bind),
+        else: System.delete_env("WA_LOCAL_MUX_BIND")
+    end)
+
+    conn = authed_conn() |> get("/connect_private_server.js")
+    body = response(conn, 200)
+    assert body =~ "privServer: 'http://127.0.0.1:17888'"
+    refute body =~ "privServer: 'http://127.0.0.1:4000'"
   end
 end

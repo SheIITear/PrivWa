@@ -12,6 +12,7 @@ defmodule WA.Session.IQ do
   alias WA.Session.Privacy
   alias WA.Session.IQ.Social
   alias WA.Session.IQ.USync
+
   def handle_common_iq(state, %{"attrs" => %{"type" => "set"}} = node, _id, "encrypt", _child) do
     Prekeys.encrypt_set(state, node)
   end
@@ -23,7 +24,9 @@ defmodule WA.Session.IQ do
 
       {"encrypt", "count"} ->
         count = Prekeys.count(state)
-        {:ok, push_iq_result(state, node, [Codec.node("count", %{"value" => Integer.to_string(count)})])}
+
+        {:ok,
+         push_iq_result(state, node, [Codec.node("count", %{"value" => Integer.to_string(count)})])}
 
       {"encrypt", "key_fetch"} ->
         {:ok, push_iq_result(state, node, Prekeys.bundle_response(child))}
@@ -43,14 +46,18 @@ defmodule WA.Session.IQ do
 
       {"abt", "props"} ->
         props =
-          Codec.node("props", %{
-            "protocol" => "1",
-            "hash" => "privwa",
-            "refresh" => "3600",
-            "refresh_id" => "1"
-          }, [
-            Codec.node("prop", %{"config_code" => "24467", "config_value" => "1"})
-          ])
+          Codec.node(
+            "props",
+            %{
+              "protocol" => "1",
+              "hash" => "privwa",
+              "refresh" => "3600",
+              "refresh_id" => "1"
+            },
+            [
+              Codec.node("prop", %{"config_code" => "24467", "config_value" => "1"})
+            ]
+          )
 
         {:ok, push_iq_result(state, node, [props])}
 
@@ -190,7 +197,9 @@ defmodule WA.Session.IQ do
     web? = state[:peer_ip] == nil
 
     _ = web?
-    host_attrs = %{"hostname" => host, "type" => "primary"}
+
+    host_attrs =
+      %{"hostname" => host, "type" => "primary"}
       |> Map.put("maxContentLengthBytes", "134217728")
 
     [
@@ -217,7 +226,12 @@ defmodule WA.Session.IQ do
     cond do
       is_map(stored) and is_binary(stored["bytes"]) and stored["bytes"] != "" ->
         ts = stored["ts"] || Integer.to_string(System.system_time(:second))
-        Codec.bin_node("key-index-list", %{"ts" => to_string(ts)}, Base.decode64!(stored["bytes"]))
+
+        Codec.bin_node(
+          "key-index-list",
+          %{"ts" => to_string(ts)},
+          Base.decode64!(stored["bytes"])
+        )
 
       client_owned_primary?(account) ->
         nil
@@ -247,12 +261,18 @@ defmodule WA.Session.IQ do
 
   defp synthesize_key_index_list(account) do
     now = System.system_time(:second)
-    indexes = [0 | Enum.map(account.devices || %{}, fn {idx, _d} -> idx end)] |> Enum.uniq() |> Enum.sort()
+
+    indexes =
+      [0 | Enum.map(account.devices || %{}, fn {idx, _d} -> idx end)]
+      |> Enum.uniq()
+      |> Enum.sort()
+
     current = List.last(indexes) || 0
 
     {:ok, details} =
       Codec.encode_proto("ADVKeyIndexList", %{
-        "rawId" => varint(account.lid_user),
+        # ADVKeyIndexList.rawId is UINT32 (NOT the 64-bit LID user).
+        "rawId" => varint(:rand.uniform(4_294_967_000)),
         "timestamp" => varint(now),
         "currentIndex" => varint(current),
         "validIndexes" => Enum.map(indexes, &varint/1)
@@ -271,5 +291,4 @@ defmodule WA.Session.IQ do
 
   defp bytes(data), do: %{"wire" => "bytes", "value" => Base.encode64(data)}
   defp varint(value), do: %{"wire" => "varint", "value" => value}
-
 end

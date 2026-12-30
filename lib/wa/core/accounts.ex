@@ -85,7 +85,8 @@ defmodule WA.Core.Accounts do
   def put_device_signed_identity(jid, signed),
     do: GenServer.call(__MODULE__, {:put_signed_identity, jid, signed})
 
-  def put_device_identity_pub(jid, identity_pub_b64) when is_binary(jid) and is_binary(identity_pub_b64) do
+  def put_device_identity_pub(jid, identity_pub_b64)
+      when is_binary(jid) and is_binary(identity_pub_b64) do
     GenServer.call(__MODULE__, {:put_device_identity_pub, jid, identity_pub_b64})
   end
 
@@ -130,7 +131,8 @@ defmodule WA.Core.Accounts do
 
     {:ok, details} =
       Codec.encode_proto("ADVDeviceIdentity", %{
-        "rawId" => varint(account.lid_user),
+        # ADVDeviceIdentity.rawId is UINT32 (NOT the 64-bit LID user).
+        "rawId" => varint(:rand.uniform(4_294_967_000)),
         "timestamp" => varint(now),
         "keyIndex" => varint(0),
         "accountType" => varint(0),
@@ -138,7 +140,10 @@ defmodule WA.Core.Accounts do
       })
 
     account_signature =
-      WA.Core.Crypto.sign_xeddsa!(account.identity.private, <<6, 0>> <> details <> companion_identity_pub)
+      WA.Core.Crypto.sign_xeddsa!(
+        account.identity.private,
+        <<6, 0>> <> details <> companion_identity_pub
+      )
 
     {:ok, signed} =
       Codec.encode_proto("ADVSignedDeviceIdentity", %{
@@ -163,10 +168,14 @@ defmodule WA.Core.Accounts do
 
   # Device 0 is the primary phone: its JID is the bare user JID (no ":0").
   def device_jid(phone, 0), do: phone <> "@" <> @server_domain
-  def device_jid(phone, index), do: phone <> ":" <> Integer.to_string(index) <> "@" <> @server_domain
+
+  def device_jid(phone, index),
+    do: phone <> ":" <> Integer.to_string(index) <> "@" <> @server_domain
 
   def lid_jid(lid_user, 0), do: Integer.to_string(lid_user) <> "@" <> @lid_domain
-  def lid_jid(lid_user, index), do: Integer.to_string(lid_user) <> ":" <> Integer.to_string(index) <> "@" <> @lid_domain
+
+  def lid_jid(lid_user, index),
+    do: Integer.to_string(lid_user) <> ":" <> Integer.to_string(index) <> "@" <> @lid_domain
 
   ## ── GenServer ─────────────────────────────────────────────────────────
 
@@ -176,7 +185,14 @@ defmodule WA.Core.Accounts do
     # WA.Core.Store so they survive restarts. An ETS mirror serves the hot read paths
     # (routing, prekey lookup, usync, groups) without GenServer round-trips.
     if :ets.whereis(@accounts_cache) == :undefined do
-      :ets.new(@accounts_cache, [:named_table, :public, :set, read_concurrency: true, write_concurrency: true, decentralized_counters: true])
+      :ets.new(@accounts_cache, [
+        :named_table,
+        :public,
+        :set,
+        read_concurrency: true,
+        write_concurrency: true,
+        decentralized_counters: true
+      ])
     end
 
     accounts =
@@ -198,7 +214,14 @@ defmodule WA.Core.Accounts do
   # per-group fan-out device lists when an account gains a device).
   def bump_accounts_version do
     if :ets.whereis(:wa_cache_versions) == :undefined do
-      :ets.new(:wa_cache_versions, [:named_table, :public, :set, read_concurrency: true, write_concurrency: true, decentralized_counters: true])
+      :ets.new(:wa_cache_versions, [
+        :named_table,
+        :public,
+        :set,
+        read_concurrency: true,
+        write_concurrency: true,
+        decentralized_counters: true
+      ])
     end
 
     :ets.update_counter(:wa_cache_versions, :accounts, 1, {:accounts, 0})
@@ -261,7 +284,9 @@ defmodule WA.Core.Accounts do
   def handle_call({:register_primary_device, phone, info}, _from, state) do
     {account, state} =
       case Map.fetch(state.accounts, phone) do
-        {:ok, account} -> {account, state}
+        {:ok, account} ->
+          {account, state}
+
         :error ->
           account = new_account(phone)
           :ok = Store.put(:accounts, phone, account)
@@ -288,7 +313,10 @@ defmodule WA.Core.Accounts do
     if conflict? do
       # A number that already has a primary device cannot be claimed by a
       # different primary identity.
-      Logger.warning("Accounts: refused registration of #{phone}: number already has a different primary")
+      Logger.warning(
+        "Accounts: refused registration of #{phone}: number already has a different primary"
+      )
+
       {:reply, {:error, :number_in_use}, state}
     else
       same_primary? =
@@ -299,13 +327,16 @@ defmodule WA.Core.Accounts do
           d ->
             old_identity = d["identity_pub"] || ""
             old_noise = d["noise_pub"] || ""
+
             old_identity != "" and old_identity == new_identity and
               (old_noise == "" or old_noise == new_noise)
         end
 
       if same_primary? do
         # Same primary re-registering: keep devices/companions intact.
-        device = Map.put(existing, "platform", info[:platform] || existing["platform"] || "android")
+        device =
+          Map.put(existing, "platform", info[:platform] || existing["platform"] || "android")
+
         device = if new_noise != "", do: Map.put(device, "noise_pub", new_noise), else: device
         account = put_in(account.devices[0], device)
         :ok = Store.put(:accounts, phone, account)
@@ -494,7 +525,8 @@ defmodule WA.Core.Accounts do
   end
 
   def handle_call(:list_accounts, _from, state) do
-    {:reply, Enum.map(state.accounts, fn {phone, acc} -> %{summarize(acc) | phone: phone} end), state}
+    {:reply, Enum.map(state.accounts, fn {phone, acc} -> %{summarize(acc) | phone: phone} end),
+     state}
   end
 
   def handle_call({:verify_device_noise_key, jid, noise_pub_b64}, _from, state) do
@@ -532,7 +564,11 @@ defmodule WA.Core.Accounts do
     end
   end
 
-  def handle_call({:bind_noise_after_identity, jid, noise_pub_b64, identity_pub_b64}, _from, state) do
+  def handle_call(
+        {:bind_noise_after_identity, jid, noise_pub_b64, identity_pub_b64},
+        _from,
+        state
+      ) do
     case fetch_device(jid) do
       {:ok, device} ->
         stored_identity = stored_identity_for(device, jid)
@@ -587,7 +623,9 @@ defmodule WA.Core.Accounts do
          {:ok, sig_fields} <- decode_fields(signed_payload),
          dev_sig when is_binary(dev_sig) <- field_bytes(sig_fields, "deviceSignature"),
          {:ok, full} <- build_full_identity(signed_fields, dev_sig) do
-      {:ok, state} = update_device(jid, fn d -> Map.put(d, "device_identity", b64(full)) end, state)
+      {:ok, state} =
+        update_device(jid, fn d -> Map.put(d, "device_identity", b64(full)) end, state)
+
       {:reply, :ok, state}
     else
       other ->
@@ -599,9 +637,13 @@ defmodule WA.Core.Accounts do
   ## ── Internals ────────────────────────────────────────────────────────
 
   defp bind_noise(_device, jid, noise_pub_b64, state) do
-    case update_device(jid, fn d ->
-           d |> Map.put("noise_pub", noise_pub_b64) |> Map.delete("provisional")
-         end, state) do
+    case update_device(
+           jid,
+           fn d ->
+             d |> Map.put("noise_pub", noise_pub_b64) |> Map.delete("provisional")
+           end,
+           state
+         ) do
       {:ok, state} ->
         Logger.info("Accounts: bound Noise static key to #{jid}")
         {:reply, :ok, state}

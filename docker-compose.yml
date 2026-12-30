@@ -36,6 +36,9 @@ services:
       WA_HTTP_PORT: "4000"
       WA_HTTPS_PORT: "4443"
       WA_MUX_PORT: "7000"
+      # Published host mux port/bind (for serving default local port to WebUI shim script).
+      WA_LOCAL_MUX_PORT: ${WA_HOST_MUX_PORT:-17000}
+      WA_LOCAL_MUX_BIND: ${WA_HOST_BIND:-127.0.0.1}
       WA_DATA_DIR: /app/data
       WA_CERTS_DIR: /app/certs
       WA_PUBLIC_SCHEME: ${WA_PUBLIC_SCHEME:-https}

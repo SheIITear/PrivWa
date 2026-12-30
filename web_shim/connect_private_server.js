@@ -561,6 +561,75 @@
     }
   }, 1000);
 
+  // ── 5c. simulated-account critical bootstrap completion ───────────────
+  // Accounts linked via Web UI code approval with no real primary phone have no
+  // device 0 to supply SettingPushName patches/history. Left alone, WA Web stalls
+  // on "Loading your chats" and logs itself out after the 180s critical timeout.
+  // Detect ONLY accounts whose companion identity key belongs to a server-side
+  // simulated account (no device 0), cancel the timeout, and run WA Web's own
+  // critical-sync completion hooks. Real-primary accounts never match.
+  const simHttp = new Map();
+  let nextSimId = 1;
+  let simDone = false;
+  let loadingSince = null;
+  const onSimHttpMsg = (ev) => {
+    const m = ev.data;
+    if (!m || m.__washim !== 1 || m.type !== 'http-response' || !simHttp.has(m.id)) return;
+    const entry = simHttp.get(m.id);
+    simHttp.delete(m.id);
+    clearTimeout(entry.timer);
+    try {
+      entry.resolve(JSON.parse(new TextDecoder().decode(new Uint8Array(m.body || new ArrayBuffer(0)))));
+    } catch (e) { entry.resolve(null); }
+  };
+  window.addEventListener('message', onSimHttpMsg);
+  const popupGetJson = (path) => new Promise((resolve) => {
+    const id = 'simhttp-' + (nextSimId++);
+    const timer = setTimeout(() => { if (simHttp.has(id)) { simHttp.delete(id); resolve(null); } }, 5000);
+    simHttp.set(id, { resolve, timer });
+    try {
+      popup.postMessage({ __washim: 1, type: 'http', id, method: 'GET', url: ORIGIN + path, headers: {} }, '*');
+    } catch (e) { clearTimeout(timer); simHttp.delete(id); resolve(null); }
+  });
+  const toStdB64 = (pk) => {
+    if (typeof pk === 'string') return pk;
+    let bytes;
+    if (pk instanceof ArrayBuffer) bytes = new Uint8Array(pk);
+    else if (ArrayBuffer.isView(pk)) bytes = new Uint8Array(pk.buffer, pk.byteOffset, pk.byteLength);
+    else return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  };
+  const simTimer = setInterval(async () => {
+    if (simDone) { clearInterval(simTimer); return; }
+    try {
+      if (!UserUtils.hasLoggedIn()) return;
+      if (!document.body.innerText.includes('Loading your chats')) { loadingSince = null; return; }
+      if (!loadingSince) { loadingSince = Date.now(); return; }
+      if (Date.now() - loadingSince < 5000) return;
+      const appPrefs = require('WAWebUserPrefsAppStateSync');
+      if (appPrefs.getAllCriticalDataSynced && appPrefs.getAllCriticalDataSynced()) { simDone = true; return; }
+      const ss = require('WAWebSignalStoreApi').waSignalStore;
+      const info = await ss.getRegistrationInfo();
+      const ownB64 = info && info.identityKeyPair ? toStdB64(info.identityKeyPair.pubKey) : null;
+      if (!ownB64) return;
+      const res = await popupGetJson('/api/simulated_accounts');
+      if (!res || !Array.isArray(res.identity_pubs) || !res.identity_pubs.includes(ownB64)) return;
+      simDone = true;
+      clearInterval(simTimer);
+      log('simulated account (no primary phone) detected - completing local critical sync');
+      try { const SB = require('WAWebSyncBootstrap'); if (SB.$7) { self.clearTimeout(SB.$7); SB.$7 = null; } } catch (e) {}
+      try { await require('WAWebSyncBootstrap').setSyncDCriticalSynced(); } catch (e) {}
+      try { await appPrefs.setAllCriticalDataSynced(); } catch (e) {}
+      try {
+        const B = require('WAWebBackendEventBus').BackendEventBus;
+        B.triggerCriticalSyncDone();
+        if (B.triggerInitialChatHistorySynced) B.triggerInitialChatHistorySynced();
+      } catch (e) {}
+    } catch (e) { warn('simulated bootstrap check failed', e); }
+  }, 2000);
+
   // ── 6. restore helper ──────────────────────────────────────────────────
   window.__waPrivShim = {
     popup,
@@ -570,6 +639,10 @@
     wsTarget: WS_TARGET,
     restore() {
       clearInterval(prekeyTimer);
+      clearInterval(simTimer);
+      window.removeEventListener('message', onSimHttpMsg);
+      for (const [, e] of simHttp) clearTimeout(e.timer);
+      simHttp.clear();
       window.removeEventListener('message', onShimMessage);
       window.WebSocket = NativeWebSocket;
       window.fetch = NativeFetch;

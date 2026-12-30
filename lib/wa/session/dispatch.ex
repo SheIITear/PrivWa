@@ -13,6 +13,7 @@ defmodule WA.Session.Dispatch do
   alias WA.Session.IQ.Prekeys
   alias WA.Session.Presence
   alias WA.Session.Routing
+
   def handle_node(%{identity_pending: pending} = state, node) when pending != nil do
     case node do
       %{"tag" => "iq"} = iq ->
@@ -29,7 +30,8 @@ defmodule WA.Session.Dispatch do
           xmlns == "encrypt" and type == "get" and child["tag"] == "count" ->
             {:ok, push_iq_result(state, iq, [Codec.node("count", %{"value" => "0"})])}
 
-          xmlns == "encrypt" and type == "get" and child["tag"] in ["key", "key_fetch", "identity"] ->
+          xmlns == "encrypt" and type == "get" and
+              child["tag"] in ["key", "key_fetch", "identity"] ->
             {:ok, push_iq_error(state, iq, "not-authorized", 401)}
 
           xmlns in ["encrypt", "passive", "w:p"] ->
@@ -48,7 +50,8 @@ defmodule WA.Session.Dispatch do
 
   def handle_node(state, %{"tag" => "iq"} = node), do: handle_iq(state, node)
 
-  def handle_node(state, %{"tag" => tag} = node) when tag in ["message", "receipt", "chatstate"] do
+  def handle_node(state, %{"tag" => tag} = node)
+      when tag in ["message", "receipt", "chatstate"] do
     Routing.handle_stanza(state, node)
   end
 
@@ -121,11 +124,29 @@ defmodule WA.Session.Dispatch do
     xmlns = attr(node, "xmlns") || ""
 
     case type do
-      "set" -> handle_iq_set(state, node, id, xmlns)
-      "get" -> handle_iq_get(state, node, id, xmlns)
-      "result" -> handle_iq_result(state, node, id)
-      "error" -> {:ok, state}
-      _ -> {:ok, state}
+      "set" ->
+        handle_iq_set(state, node, id, xmlns)
+
+      "get" ->
+        handle_iq_get(state, node, id, xmlns)
+
+      "result" ->
+        handle_iq_result(state, node, id)
+
+      "error" ->
+        err_children =
+          node
+          |> Codec.children()
+          |> Enum.map(fn c -> %{tag: c["tag"], attrs: c["attrs"]} end)
+
+        Logger.warning(
+          "Session #{state.conn_id}: client IQ error id=#{id} xmlns=#{xmlns} #{inspect(err_children)}"
+        )
+
+        {:ok, state}
+
+      _ ->
+        {:ok, state}
     end
   end
 
@@ -165,7 +186,8 @@ defmodule WA.Session.Dispatch do
         {:ok, push_iq_result(state, node, bundle_children)}
 
       xmlns == "md" and child["tag"] == "ref" ->
-        {:ok, push_iq_result(state, node, [Codec.bin_node("ref", %{}, :crypto.strong_rand_bytes(16))])}
+        {:ok,
+         push_iq_result(state, node, [Codec.bin_node("ref", %{}, :crypto.strong_rand_bytes(16))])}
 
       xmlns == "md" and child["tag"] == "link_code_companion_reg" and
           attr(child, "stage") == "get_country_code" ->
@@ -182,7 +204,11 @@ defmodule WA.Session.Dispatch do
   defp handle_iq_result(state, node, id) do
     if state.pending_pair_success_id && id == state.pending_pair_success_id do
       store_device_signature(state, node)
-      Logger.info("Session #{state.conn_id}: pair-device-sign received for #{state.pair_ref && short_ref(state.pair_ref)}")
+
+      Logger.info(
+        "Session #{state.conn_id}: pair-device-sign received for #{state.pair_ref && short_ref(state.pair_ref)}"
+      )
+
       Process.send_after(self(), {:close_after_pair, node |> attr("from") || ""}, 250)
     end
 
@@ -205,7 +231,9 @@ defmodule WA.Session.Dispatch do
           Logger.info("Session #{state.conn_id}: stored device-identity signature for #{jid}")
 
         {:error, reason} ->
-          Logger.warning("Session #{state.conn_id}: device-identity merge failed: #{inspect(reason)}")
+          Logger.warning(
+            "Session #{state.conn_id}: device-identity merge failed: #{inspect(reason)}"
+          )
       end
     end
 

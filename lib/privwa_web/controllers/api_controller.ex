@@ -29,6 +29,36 @@ defmodule PrivWaWeb.APIController do
     })
   end
 
+  # Companion identity public keys of simulated accounts (accounts linked via
+  # Web UI code approval with no primary phone / device 0). The WA Web connector
+  # shim uses this to finish local critical bootstrap on simulated accounts only.
+  def simulated_accounts(conn, _params) do
+    all_devices =
+      WA.Core.Store.all(:devices) |> Enum.map(fn {_k, d} -> d end) |> Enum.filter(&is_map/1)
+
+    phones_with_primary =
+      all_devices
+      |> Enum.filter(fn d -> d["index"] == 0 end)
+      |> Enum.map(fn d -> d["phone"] end)
+      |> MapSet.new()
+
+    pubs =
+      all_devices
+      |> Enum.filter(fn d ->
+        ip = d["identity_pub"]
+
+        d["index"] != 0 and not MapSet.member?(phones_with_primary, d["phone"]) and
+          is_binary(ip) and byte_size(ip) > 0
+      end)
+      |> Enum.map(fn d ->
+        ip = d["identity_pub"]
+        if byte_size(ip) == 32, do: Base.encode64(ip), else: ip
+      end)
+      |> Enum.uniq()
+
+    json(conn, %{identity_pubs: pubs})
+  end
+
   defp public_host do
     case Application.get_env(:privwa, :tunnel_host) || Application.get_env(:privwa, :public_host) do
       host when is_binary(host) and host != "" -> host
@@ -174,7 +204,9 @@ defmodule PrivWaWeb.APIController do
 
     cond do
       to == "" or node == nil ->
-        conn |> put_status(:bad_request) |> json(%{ok: false, error: "to and (node | text/type) required"})
+        conn
+        |> put_status(:bad_request)
+        |> json(%{ok: false, error: "to and (node | text/type) required"})
 
       true ->
         result = WA.Session.inject(to, node)
@@ -186,7 +218,10 @@ defmodule PrivWaWeb.APIController do
     code = String.trim(to_string(params["code"] || ""))
 
     if code == "" do
-      json(conn, %{ok: false, error: "code required (the 8-character pairing code shown by the client)"})
+      json(conn, %{
+        ok: false,
+        error: "code required (the 8-character pairing code shown by the client)"
+      })
     else
       case WA.Features.Pairing.approve(ref, code) do
         :ok ->
@@ -215,15 +250,21 @@ defmodule PrivWaWeb.APIController do
 
   def device_remove(conn, %{"jid" => jid}) do
     case WA.Core.Devices.remove(jid) do
-      {:ok, device} -> json(conn, %{ok: true, removed: device["jid"]})
-      {:error, reason} -> conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
+      {:ok, device} ->
+        json(conn, %{ok: true, removed: device["jid"]})
+
+      {:error, reason} ->
+        conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
     end
   end
 
   def account_remove(conn, %{"phone" => phone}) do
     case WA.Core.Accounts.remove_account(phone) do
-      :ok -> json(conn, %{ok: true, removed: phone})
-      {:error, reason} -> conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
+      :ok ->
+        json(conn, %{ok: true, removed: phone})
+
+      {:error, reason} ->
+        conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
     end
   end
 
@@ -262,7 +303,11 @@ defmodule PrivWaWeb.APIController do
   end
 
   def queue(conn, %{"jid" => jid}) do
-    json(conn, %{jid: jid, size: WA.Core.Store.queue_size(jid), items: WA.Core.Store.peek_queue(jid)})
+    json(conn, %{
+      jid: jid,
+      size: WA.Core.Store.queue_size(jid),
+      items: WA.Core.Store.peek_queue(jid)
+    })
   end
 
   ## ── Groups / media / prekeys (inspection) ─────────────────────────────
@@ -284,8 +329,11 @@ defmodule PrivWaWeb.APIController do
 
   def group_remove(conn, %{"jid" => jid}) do
     case WA.Features.Groups.delete(jid) do
-      :ok -> json(conn, %{ok: true, removed: jid})
-      {:error, reason} -> conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
+      :ok ->
+        json(conn, %{ok: true, removed: jid})
+
+      {:error, reason} ->
+        conn |> put_status(:not_found) |> json(%{ok: false, error: inspect(reason)})
     end
   end
 
@@ -380,7 +428,6 @@ defmodule PrivWaWeb.APIController do
     json(conn, %{ok: true})
   end
 
-
   def appstate(conn, %{"jid" => jid}) do
     phone = jid |> String.split("@") |> hd()
     prefix = "appstate:" <> phone <> ":"
@@ -398,6 +445,7 @@ defmodule PrivWaWeb.APIController do
           entries:
             Enum.map(patches, fn p ->
               bytes = Base.decode64!(p["bytes"] || "")
+
               %{
                 version: p["version"],
                 kind: p["kind"],
@@ -417,6 +465,7 @@ defmodule PrivWaWeb.APIController do
   def appstate_trim(conn, %{"jid" => jid} = params) do
     phone = jid |> String.split("@") |> hd()
     name = to_string(params["name"] || "")
+
     min_v =
       case Integer.parse(to_string(params["min_version"] || "0")) do
         {n, _} -> n
@@ -440,7 +489,9 @@ defmodule PrivWaWeb.APIController do
             end
           end)
 
-        :ok = WA.Core.Store.put(:config, key, %{"version" => stored["version"], "patches" => kept})
+        :ok =
+          WA.Core.Store.put(:config, key, %{"version" => stored["version"], "patches" => kept})
+
         json(conn, %{ok: true, name: name, kept: Enum.map(kept, & &1["version"])})
     end
   end

@@ -361,16 +361,18 @@ Use it to link a browser WA Web session to your Android primary via **pairing co
 
 1. Ensure your Android primary is logged in and connected to PrivWa (check **Overview** / `connected_jids`).
 2. Open `https://web.whatsapp.com` in Chrome and open **DevTools Console** (Chrome may ask you to type `allow pasting` the first time).
-3. Point the shim at your public server endpoint (optional override; otherwise it uses `http://127.0.0.1:4000` only to discover the tunnel — so on a remote server **always set `tunnel`**):
+3. Default local port: when downloaded from the server's `GET /connect_private_server.js` (or the dashboard link), the server injects `privServer` automatically from Docker's published mux config (`WA_HOST_MUX_PORT` / `WA_HOST_BIND`, default `http://127.0.0.1:17000`; outside Docker it uses the configured `http_port`). So local pasting works with **no `__waPrivConfig` override**. On a remote server from a different computer, override explicitly:
 
    ```js
    window.__waPrivConfig = { tunnel: 'http://<PUBLIC_HOST:PORT>', privServer: 'http://<PUBLIC_HOST:PORT>' };
    ```
 
-4. Paste the full contents of `connect_private_server.js` into the console and press Enter. Chrome prompts to allow a small helper popup (`/__waweb_shim`) — allow popups; that popup relays the chat WebSocket through PrivWa's tunnel and trusts PrivWa's Noise CA root.
+4. Paste the full contents of `connect_private_server.js` into the console and press Enter. Chrome prompts to allow a small helper popup (`/__waweb_shim`) — allow popups; that popup relays the chat WebSocket through PrivWa and trusts PrivWa's Noise CA root. **Note:** a full page reload wipes pasted JS — re-paste promptly on reload (keep the tab open when possible) so WA Web does not briefly reach real Meta with PrivWa keys and clear its session.
 5. On WA Web click **Link with phone number instead** / **Log in with phone number**, enter the phone number in full international format (e.g. `358401234567` so the country code parses cleanly).
-6. Copy the 8-character code (`XXXX-XXXX`) shown on WA Web, and on your Android phone open **Linked devices → Link a device → Link with phone number instead** and enter the code promptly (codes rotate after ~1 minute).
-7. Initial critical app-state sync, media TLS uploads and history-sync blob downloads then complete over PrivWa, and WA Web opens into the main chat UI. Keep the WA Web tab and helper popup open.
+6. Two approval modes:
+   - **Real primary phone online**: WA Web shows an 8-character code — on your Android phone open **Linked devices → Link a device → Link with phone number instead** and enter it promptly.
+   - **Simulated account (no primary phone on server)**: WA Web shows an 8-character code (`XXXX-XXXX`). Open the Web UI **Pairing & OTP** tab, type that code into the pending pairing's input and click **Approve**. The server runs the simulated-phone link crypto and the companion logs in; the shim then auto-completes simulated critical bootstrap (which has no phone `SettingPushName` patches) so WA Web opens into the Chats UI instead of stalling on `Loading your chats`. Accounts with a primary phone (device 0) never use simulated approval or simulated bootstrap.
+7. With a real primary online, initial critical app-state sync, media TLS uploads and history-sync blob downloads complete over PrivWa. Keep the WA Web tab and helper popup open.
 
 The shim intercepts `*.whatsapp.net/mms/...` media downloads through the helper popup so history-sync blobs and media come from PrivWa rather than Meta production. Remove/undo on a session with `window.__waPrivShim.restore()`.
 

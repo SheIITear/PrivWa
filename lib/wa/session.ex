@@ -1,5 +1,4 @@
 defmodule WA.Session do
-
   # One session per WebSocket connection: never restart. A normal stop (e.g.
   # after pair-device-sign) must not consume DynamicSupervisor restart budget
   # or the supervisor would take every other live session down with it.
@@ -42,7 +41,9 @@ defmodule WA.Session do
       "tag" => "message",
       "attrs" => %{
         "id" =>
-          to_string(params["id"] || "inject-" <> Integer.to_string(System.unique_integer([:positive]))),
+          to_string(
+            params["id"] || "inject-" <> Integer.to_string(System.unique_integer([:positive]))
+          ),
         "from" => to_string(params["from"] || "inject@s.whatsapp.net"),
         "to" => to_string(params["to"] || ""),
         "type" => to_string(params["type"] || "text"),
@@ -135,6 +136,7 @@ defmodule WA.Session do
 
   def handle_cast(:replaced, state) do
     Logger.info("Session #{state.conn_id}: replaced by a newer connection for #{state.jid}")
+
     error =
       %{
         "tag" => "stream:error",
@@ -156,13 +158,22 @@ defmodule WA.Session do
     id = "notif-" <> random_suffix()
 
     notification =
-      Codec.node("notification", %{"id" => id, "from" => @server_jid, "type" => "link_code_companion_reg"}, [
-        Codec.node("link_code_companion_reg", %{"stage" => "primary_hello"}, [
-          bin_node("link_code_pairing_wrapped_primary_ephemeral_pub", wrapped_primary_eph),
-          bin_node("primary_identity_pub", primary_identity_pub),
-          bin_node("link_code_pairing_ref", ref)
-        ])
-      ])
+      Codec.node(
+        "notification",
+        %{
+          "id" => id,
+          "from" => @server_jid,
+          "type" => "link_code_companion_reg",
+          "t" => Integer.to_string(System.system_time(:second))
+        },
+        [
+          Codec.node("link_code_companion_reg", %{"stage" => "primary_hello"}, [
+            bin_node("link_code_pairing_wrapped_primary_ephemeral_pub", wrapped_primary_eph),
+            bin_node("primary_identity_pub", primary_identity_pub),
+            bin_node("link_code_pairing_ref", ref)
+          ])
+        ]
+      )
 
     Logger.info("Session #{state.conn_id}: primary_hello pushed for pairing #{short_ref(ref)}")
     {:noreply, push_out(state, notification)}
@@ -289,11 +300,20 @@ defmodule WA.Session do
   defp ingest_frames(%{header_stripped: false} = state, data) do
     case data do
       <<@wa_header, rest::binary>> ->
-        ingest_frames(%{state | header_stripped: true, buffer: <<>>, prologue: @prologue, cert_mode: :web}, rest)
+        ingest_frames(
+          %{state | header_stripped: true, buffer: <<>>, prologue: @prologue, cert_mode: :web},
+          rest
+        )
 
       <<@wa_header_v5, rest::binary>> ->
         ingest_frames(
-          %{state | header_stripped: true, buffer: <<>>, prologue: @prologue_v5, cert_mode: :mobile_flat},
+          %{
+            state
+            | header_stripped: true,
+              buffer: <<>>,
+              prologue: @prologue_v5,
+              cert_mode: :mobile_flat
+          },
           rest
         )
 
@@ -349,7 +369,11 @@ defmodule WA.Session do
       {:ok, server_hello, srv} ->
         # XX or XXfallback: await ClientFinish.
         state = push_frame(%{state | stage: :await_finish, noise_server: srv}, server_hello)
-        Logger.info("Session #{state.conn_id}: Noise #{srv.mode} ServerHello sent (cert_mode=#{state.cert_mode}, hello_bytes=#{byte_size(payload)})")
+
+        Logger.info(
+          "Session #{state.conn_id}: Noise #{srv.mode} ServerHello sent (cert_mode=#{state.cert_mode}, hello_bytes=#{byte_size(payload)})"
+        )
+
         {:ok, state}
 
       {:error, reason} ->
@@ -363,7 +387,14 @@ defmodule WA.Session do
     case Noise.Server.handle_client_finish(payload, state.noise_server) do
       {:ok, transport, client_payload, srv} ->
         Logger.info("Session #{state.conn_id}: Noise handshake complete")
-        state = %{state | stage: :ready, transport: transport, noise_client_static: srv.client_static_pub}
+
+        state = %{
+          state
+          | stage: :ready,
+            transport: transport,
+            noise_client_static: srv.client_static_pub
+        }
+
         Login.handle_client_payload(state, client_payload)
 
       {:error, reason} ->

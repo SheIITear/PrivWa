@@ -59,7 +59,13 @@ defmodule WA.Session.LinkCode do
                 {:error, :invalid_phone_jid}
 
               primary_pid ->
-                Pairing.companion_hello_primary(self(), phone_jid, wrapped, noise_pub, platform || "")
+                Pairing.companion_hello_primary(
+                  self(),
+                  phone_jid,
+                  wrapped,
+                  noise_pub,
+                  platform || ""
+                )
 
               has_primary_device? ->
                 # The account has a real primary device, but it is offline:
@@ -97,7 +103,8 @@ defmodule WA.Session.LinkCode do
 
                 notification =
                   link_code_notification("companion_hello", relay_children, %{
-                    "should_show_push_notification" => attr(reg, "should_show_push_notification") || "true"
+                    "should_show_push_notification" =>
+                      attr(reg, "should_show_push_notification") || "true"
                   })
 
                 WA.Session.deliver(primary_pid, notification)
@@ -123,7 +130,9 @@ defmodule WA.Session.LinkCode do
               {:ok, push_out(%{state | pair_ref: ref}, response)}
 
             {:error, reason} ->
-              Logger.warning("Session #{state.conn_id}: companion_hello rejected: #{inspect(reason)}")
+              Logger.warning(
+                "Session #{state.conn_id}: companion_hello rejected: #{inspect(reason)}"
+              )
 
               if reason == :primary_offline do
                 {:ok, push_iq_error(state, node, "not-authorized", 401)}
@@ -133,14 +142,19 @@ defmodule WA.Session.LinkCode do
           end
         else
           {:error, reason} ->
-            Logger.error("Session #{state.conn_id}: companion_hello malformed: #{inspect(reason)}")
+            Logger.error(
+              "Session #{state.conn_id}: companion_hello malformed: #{inspect(reason)}"
+            )
+
             {:ok, push_iq_error(state, node, "bad-request", 400)}
         end
 
       # Sent by a real primary (device 0) in response to a relayed
       # companion_hello: wraps the primary ephemeral with the pairing code.
       "primary_hello" ->
-        wrapped_primary = Codec.child_content(reg, "link_code_pairing_wrapped_primary_ephemeral_pub")
+        wrapped_primary =
+          Codec.child_content(reg, "link_code_pairing_wrapped_primary_ephemeral_pub")
+
         primary_identity_pub = Codec.child_content(reg, "primary_identity_pub")
         ref = Codec.child_content(reg, "link_code_pairing_ref")
 
@@ -158,7 +172,10 @@ defmodule WA.Session.LinkCode do
               bin_node("link_code_pairing_ref", ref)
             ])
 
-          Logger.info("Session #{state.conn_id}: primary_hello relayed to companion for #{short_ref(info.ref)}")
+          Logger.info(
+            "Session #{state.conn_id}: primary_hello relayed to companion for #{short_ref(info.ref)}"
+          )
+
           WA.Session.deliver(info.companion_pid, notification)
           {:ok, state}
         else
@@ -186,7 +203,9 @@ defmodule WA.Session.LinkCode do
 
                     case primary_session_pid(info.phone) do
                       nil ->
-                        Logger.warning("Session #{state.conn_id}: primary session vanished before companion_finish relay")
+                        Logger.warning(
+                          "Session #{state.conn_id}: primary session vanished before companion_finish relay"
+                        )
 
                       primary_pid ->
                         notification =
@@ -202,7 +221,10 @@ defmodule WA.Session.LinkCode do
                     {:ok, state}
 
                   {:error, reason} ->
-                    Logger.error("Session #{state.conn_id}: companion_finish relay failed: #{inspect(reason)}")
+                    Logger.error(
+                      "Session #{state.conn_id}: companion_finish relay failed: #{inspect(reason)}"
+                    )
+
                     {:ok, push_iq_error(state, node, "not-authorized", 401)}
                 end
 
@@ -232,7 +254,10 @@ defmodule WA.Session.LinkCode do
                     {:ok, state}
 
                   {:error, reason} ->
-                    Logger.error("Session #{state.conn_id}: companion_finish failed: #{inspect(reason)}")
+                    Logger.error(
+                      "Session #{state.conn_id}: companion_finish failed: #{inspect(reason)}"
+                    )
+
                     {:ok, push_iq_error(state, node, "not-authorized", 401)}
                 end
             end
@@ -242,24 +267,29 @@ defmodule WA.Session.LinkCode do
           end
         else
           {:error, reason} ->
-            Logger.error("Session #{state.conn_id}: companion_finish malformed: #{inspect(reason)}")
+            Logger.error(
+              "Session #{state.conn_id}: companion_finish malformed: #{inspect(reason)}"
+            )
+
             {:ok, push_iq_error(state, node, "bad-request", 400)}
         end
 
       "refresh_code" ->
-        ref = Codec.child_content(reg, "link_code_pairing_ref") || Codec.child_content(node, "link_code_pairing_ref")
+        ref =
+          Codec.child_content(reg, "link_code_pairing_ref") ||
+            Codec.child_content(node, "link_code_pairing_ref")
+
         Logger.info("Session #{state.conn_id}: refresh_code for ref #{short_ref(ref || "")}")
 
         state =
           case ref && Pairing.companion_session(ref) do
             {:ok, companion_pid} when is_pid(companion_pid) ->
               notif =
-                Codec.node("notification", %{
-                  "id" => "cr-" <> random_suffix(),
-                  "type" => "companion_reg_refresh",
-                  "from" => @server_jid,
-                  "t" => Integer.to_string(System.system_time(:second))
-                })
+                link_code_notification(
+                  "refresh_code",
+                  [bin_node("link_code_pairing_ref", ref)],
+                  %{"force_manual_refresh" => "false"}
+                )
 
               WA.Session.deliver(companion_pid, notif)
               state
@@ -367,6 +397,10 @@ defmodule WA.Session.LinkCode do
     phone = state.phone || (state.jid && phone_part(state.jid))
     primary? = is_binary(phone) and state.jid == phone <> "@s.whatsapp.net"
 
+    Logger.info(
+      "Session #{state.conn_id}: remove-companion-device attrs=#{inspect(child["attrs"])} state_jid=#{inspect(state.jid)}"
+    )
+
     cond do
       attr(child, "all") == "true" ->
         if primary? and phone do
@@ -382,7 +416,10 @@ defmodule WA.Session.LinkCode do
 
           {:ok, push_iq_result(state, node, [])}
         else
-          Logger.warning("Session #{state.conn_id}: unauthorized remove-companion-device all=true")
+          Logger.warning(
+            "Session #{state.conn_id}: unauthorized remove-companion-device all=true"
+          )
+
           {:ok, push_iq_error(state, node, "not-authorized", 401)}
         end
 
@@ -398,9 +435,10 @@ defmodule WA.Session.LinkCode do
             end)
 
         allowed? =
-          is_binary(phone) and is_map(target) and target["phone"] == phone and
-            target["index"] != 0 and
-            (primary? or target["jid"] == state.jid or target["lid"] == state[:lid])
+          is_map(target) and target["index"] != 0 and
+            ((is_binary(phone) and target["phone"] == phone and
+                (primary? or target["jid"] == state.jid or target["lid"] == state[:lid])) or
+               (is_binary(state.pair_device_jid) and target["jid"] == state.pair_device_jid))
 
         if allowed? do
           case Devices.remove(target["jid"]) do
@@ -434,21 +472,25 @@ defmodule WA.Session.LinkCode do
   end
 
   def pair_success_node(id, device, container) do
-    Codec.node("iq", %{
-      "id" => id,
-      "type" => "set",
-      "xmlns" => "md",
-      "from" => @server_jid,
-      "t" => Integer.to_string(System.system_time(:second))
-    }, [
-      Codec.node("pair-success", %{}, [
-        Codec.node("jurisdiction", %{"iso" => "US", "cc" => "1"}),
-        Codec.node("device", %{"jid" => device["jid"], "lid" => device["lid"]}),
-        bin_node("device-identity", container),
-        Codec.node("platform", %{"name" => primary_platform(device["phone"])}),
-        Codec.node("biz", %{"name" => ""})
-      ])
-    ])
+    Codec.node(
+      "iq",
+      %{
+        "id" => id,
+        "type" => "set",
+        "xmlns" => "md",
+        "from" => @server_jid,
+        "t" => Integer.to_string(System.system_time(:second))
+      },
+      [
+        Codec.node("pair-success", %{}, [
+          Codec.node("jurisdiction", %{"iso" => "US", "cc" => "1"}),
+          Codec.node("device", %{"jid" => device["jid"], "lid" => device["lid"]}),
+          bin_node("device-identity", container),
+          Codec.node("platform", %{"name" => primary_platform(device["phone"])}),
+          Codec.node("biz", %{"name" => ""})
+        ])
+      ]
+    )
   end
 
   # Platform name of the account's primary (device 0) phone.
