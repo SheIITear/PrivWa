@@ -17,6 +17,7 @@ defmodule PrivWaWeb.MediaController do
     cond do
       is_binary(conn.query_params["resume"]) ->
         resume_response(conn, path_str, token, host, auth)
+
       is_binary(conn.query_params["final_hash"]) ->
         finalize_stream_upload(conn, path, path_str, token, auth, host)
 
