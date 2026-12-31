@@ -253,34 +253,6 @@ Companion DM note: primary -> HM companion DM after HM messages first fails with
 in HM/Rust session addressing (HM's LID `from` keys Rust's session, then sending to PN creates a second
 session). Nim and zapo companions pass both ways (`whatsapp_rust_link.sh` minus HM step).
 
-## Bugs fixed after WA Web live sweep (2026-12-31)
-
-1. **WA Web media upload** (`MediaController`): the uploader first POSTs `?resume=1`; WA Web requires
-   a 404 (`MediaNotFoundError` -> normal upload) or `{"resume": "complete", ...}`. Upload response `url`
-   now uses the `media_conn` host (`WA.Features.Media.url_host_for_state/1`, `mmg.whatsapp.net`) instead
-   of `:media_host`, fixing `Rejected media url: other_host`.
-2. **Keepalive ping** (`WA.Session`): now `<iq xmlns="urn:xmpp:ping" ...>` addressed to the client with
-   `from="s.whatsapp.net"` — WA Web answers `urn:xmpp:ping` and rejected `w:p`.
-3. **Business profile IQ**: `<profile>` carries `tag`, only non-empty `address`/`email`/`description`/
-   `website` nodes, and `cover_photo` only with a valid URL (`contentString()` / `new URL()` threw).
-4. **USync `business`**: includes `<verified_name verified_level="unknown"/>` so WA Web gets a non-null
-   `verifiedName` (it dereferences `verifiedName.isApi`).
-5. **MEX `FetchTextStatusList`** (`24072923595647473`): returns stored status text/ts per requested jid
-   (fixes `No response for jid in batch`).
-6. **Presence**: `from` is sent as `<lid_user>@lid` (`WASmaxPresenceServerUpdateRPC` requires LID user
-   or group JID); presence no longer fails `SmaxParsingFailure`.
-7. **Privatestats (`xmlns="privatestats"`)**: real Ed25519 scalar multiplication via new Nim codec
-   commands (`0x09` base mult, `0x0A` point mult; server scalar stored in `:config`). Returns
-   `signed = s*blinded`, `acs_public_key = s*B`; verified with WA Web's own `unblindToken()`.
-
-Not server bugs (client-side, verified): WA Web sends only app-state **fetches** (no `<patch>` uploads),
-so `syncd: uploadSuccessful: unexpected server version (0)` is not caused by a server patch ack; the
-`secret unset` thread-HMAC warnings come from `threadIdUserSecret` delivered only via history sync.
-
-Companion DM note: primary -> HM companion DM after HM messages first fails with Signal MAC mismatch
-in HM/Rust session addressing (HM's LID `from` keys Rust's session, then sending to PN creates a second
-session). Nim and zapo companions pass both ways (`whatsapp_rust_link.sh` minus HM step).
-
 ## More fixes from second WA Web probe pass (2026-12-31, later)
 
 8. **Phone-number lookup (`queryWidExists` → New chat / group member search) was broken** in two ways:
@@ -307,59 +279,6 @@ send fails sender-key distribution with `0 lid participants & 2 pn participants,
 our group model/participants are PN (`participant_node` `jid` = PN, `addressing_mode="pn"`) while this
 WA Web build treats groups as LID-addressed. Group messaging itself passes in lib harnesses
 (`offline_queue_docker.sh` etc.). Also unit tests: 23 passing.
-
-## More fixes from second WA Web probe pass (2026-12-31, later)
-
-8. **Phone-number lookup (`queryWidExists` → New chat / group member search) was broken** in two ways:
-   - WA Web's USync `<contact>` query content can be `+<digits>@c.us` (from `Wid.toString()`); the phone
-     regex rejected it (`type="invalid"`, lookup null). USync now strips any `@domain` suffix and
-     normalizes to `+<digits>`.
-   - Implemented MEX `ContactDiscovery` (`29259231387032955`) backed by the account store
-     (`WA.Session.MEX.ContactDiscovery`) returning `xwa2_contact_discovery.results` with
-     `XWA2PhoneDiscoveryOutput` (`phone_status` `IN`/`OUT`, `raw_pn`, `normalized_phone`, `lid`).
-     Verified: `queryWidExists` returns the account LID for existing numbers and null for unknown ones.
-9. **Group creation response parse** (`w:g2` `<create>`): WA Web's `WASmaxGroupsCreateRPC` failed to parse
-   (`GroupAlreadyExists` matched instead, so UI said "group creation failed" although the group was
-   created server-side). Two causes fixed:
-   - `w:g2` `<iq type="result">` `from` was `s.whatsapp.net`; group parsers assert `g.us` domain. Now
-     `push_iq_result` sets `from` to the request `to` (`g.us` or `<id>@g.us`) for `xmlns="w:g2"`.
-   - `<membership_approval_mode><group_join state="off">` fails WA Web's parser (only literal `"on"` is
-     accepted); omitted when join approval is disabled (`group_node` in `GroupIQ`).
-   Verified: WA Web now creates the group and enters the chat and sends a message.
-10. **USync `<business>`**: only emitted for accounts with a stored business profile — previously every
-    user was labelled "Business account" in group search.
-
-Known remaining group gap: after creating a group, WA Web's chat has "Unknown subject" and its group
-send fails sender-key distribution with `0 lid participants & 2 pn participants, group type: lid` —
-our group model/participants are PN (`participant_node` `jid` = PN, `addressing_mode="pn"`) while this
-WA Web build treats groups as LID-addressed. Group messaging itself passes in lib harnesses
-(`offline_queue_docker.sh` etc.). Also unit tests: 23 passing.
-
-## Group LID addressing (2026-12-31, LID group pass)
-
-- New groups default to **`addressing_mode="lid"`** per current official WhatsApp / WA Web behavior
-  (WA Web defaults new groups to LID addressing; whatspec `WASmaxGroupsCreateRPC` marks LID via
-  `<created_as_lid/>` or `<addressing_mode_override mode="lid"/>`). Overrides:
-  `<create addressing_mode="pn">` / `<addressing_mode_override mode="pn">` force PN. No client-type heuristics.
-- For `addressing_mode="lid"` groups:
-  - `group_node`: `addressing_mode="lid"`, `<participant jid="<lid>@lid" lid="<lid>@lid" phone_number="<pn>@s.whatsapp.net">`,
-    LID `creator` and `s_o` (matches whatspec `groupInfoParticipantMixins` `ParticipantWithJidAndLid` and
-    WA Web's `[lid group]` phone-mapping check).
-  - `notify_group` and `GroupMembers` responses apply the group's addressing mode to `<participant>`s
-    (`participant` / `to` in LID user JIDs).
-  - Group message routing delivers LID groups to member LID device JIDs with LID `participant`.
-  - Lib clients (HM/Nim/rust) are not special-cased; `addressing_mode="pn"` can still be forced via request.
-- Verified with official WA Web: group creation succeeds; `<query>` `<group>` XML is LID-consistent
-  (`addressing_mode="lid"`, LID creator, LID participants with `phone_number`).
-- **Remaining WA Web-internal blocker for group message send**: WA Web's group query job stores
-  `groupInfo.owner` and participants as PN (`...@c.us`) on initial group creation, and its post-query
-  handler (`WAWebGroupInfoJob`-style code) unconditionally pushes `{id: owner, lid: owner}` for `owner`
-  assuming `owner` is LID when `creatorPn` is set — throwing `asUserLidOrThrow: userWid is not a lid:
-  ...c.us`. That aborts the post-query update, so DB `participants` stay PN while
-  `groupMetadata.isLidAddressingMode` is `true`, and WA Web's sender-key distribution still logs
-  `0 lid participants & 2 pn participants group type: lid` (chat list shows "Unknown subject" until
-  group info refresh succeeds). Needs follow-up investigation of which parser attribute WA Web's
-  group-info query job uses for `owner` (candidate: `creator` vs `s_o` handling in its group-query mapper).
 
 ## Group LID addressing (2026-12-31, LID group pass)
 
