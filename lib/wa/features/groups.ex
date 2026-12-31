@@ -247,7 +247,7 @@ defmodule WA.Features.Groups do
       "creator" => creator,
       "creation" => now,
       "invite_code" => random_invite_code(),
-      "addressing_mode" => "pn",
+      "addressing_mode" => opts[:addressing_mode] || "pn",
       "is_parent" => !!opts[:is_parent],
       "default_membership_approval_mode" => opts[:default_membership_approval_mode] || "request_required",
       "linked_parent" => opts[:linked_parent],

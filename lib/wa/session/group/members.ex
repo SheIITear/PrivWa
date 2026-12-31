@@ -118,7 +118,7 @@ defmodule WA.Session.Group.Members do
         Map.put(entry, "role", if(action == "promote", do: "admin", else: nil))
       end)
 
-    response_children = Enum.map(response_participants, &GroupIQ.participant_node/1)
+    response_children = Enum.map(response_participants, &GroupIQ.participant_node(&1, group["addressing_mode"] || "pn"))
     recipients = Enum.uniq(Groups.member_jids(group) ++ Groups.member_jids(updated))
     state = GroupIQ.notify_group(state, updated, recipients, state.jid, [Codec.node(action, %{}, response_children)])
 

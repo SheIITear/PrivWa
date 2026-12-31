@@ -15,7 +15,6 @@ defmodule WA.Session.IQ.Social do
   alias WA.Core.Store
   alias WA.Session.Group.IQ, as: GroupIQ
 
-
   def handle_picture_iq(state, node, child) do
     type = attr(node, "type") || "get"
     target = attr(node, "target") || state.jid
@@ -52,7 +51,15 @@ defmodule WA.Session.IQ.Social do
 
           if is_binary(bytes) and bytes != "" do
             pic_id = new_picture_id()
-            _info = store_picture_bytes("group_picture:" <> group_jid, "gp-" <> pic_id, bytes, group_jid)
+
+            _info =
+              store_picture_bytes(
+                "group_picture:" <> group_jid,
+                "gp-" <> pic_id,
+                bytes,
+                group_jid
+              )
+
             {:ok, group} = Groups.update(group_jid, &Map.put(&1, "picture_id", pic_id))
             change = Codec.node("set", %{"jid" => group_jid, "author" => sender, "id" => pic_id})
             state = notify_group_picture(state, group, change)
@@ -105,7 +112,10 @@ defmodule WA.Session.IQ.Social do
         {:ok, push_iq_error(state, node, "item-not-found", 404)}
 
       attr(child, "id") == public_picture_id(info["id"]) ->
-        {:ok, push_iq_result(state, node, [Codec.node("picture", %{"id" => public_picture_id(info["id"]), "status" => "304"})])}
+        {:ok,
+         push_iq_result(state, node, [
+           Codec.node("picture", %{"id" => public_picture_id(info["id"]), "status" => "304"})
+         ])}
 
       true ->
         attrs = picture_attrs(info, attr(child, "type") || "image", state)
@@ -183,7 +193,13 @@ defmodule WA.Session.IQ.Social do
     case Store.get(:config, "group_picture:" <> (group["jid"] || "")) do
       nil ->
         if group["picture_id"] do
-          %{"id" => group["picture_id"], "type" => "image", "url" => "", "direct_path" => "", "hash" => ""}
+          %{
+            "id" => group["picture_id"],
+            "type" => "image",
+            "url" => "",
+            "direct_path" => "",
+            "hash" => ""
+          }
         else
           nil
         end
@@ -195,7 +211,14 @@ defmodule WA.Session.IQ.Social do
 
   defp store_picture_bytes(config_key, token, bytes, owner) do
     path = "/mms/image/" <> token
-    :ok = WA.Features.Media.put(path, bytes, %{"type" => "image", "kind" => "picture", "owner" => owner})
+
+    :ok =
+      WA.Features.Media.put(path, bytes, %{
+        "type" => "image",
+        "kind" => "picture",
+        "owner" => owner
+      })
+
     hash = Base.encode64(:crypto.hash(:sha256, bytes))
     pic_id = token |> String.split("-", parts: 2) |> List.last()
 
@@ -232,7 +255,13 @@ defmodule WA.Session.IQ.Social do
   # Notify all member devices of a group that its picture changed.
   defp notify_group_picture(state, group, change) do
     now = Integer.to_string(System.system_time(:second))
-    base = %{"id" => "pic-" <> random_suffix(), "type" => "picture", "from" => group["jid"], "t" => now}
+
+    base = %{
+      "id" => "pic-" <> random_suffix(),
+      "type" => "picture",
+      "from" => group["jid"],
+      "t" => now
+    }
 
     Enum.reduce(Groups.member_device_jids(group), state, fn target, acc ->
       attrs = Map.put(base, "to", strip_device(target))
@@ -350,18 +379,28 @@ defmodule WA.Session.IQ.Social do
     case {type, child["tag"]} do
       {"set", "notice"} ->
         notice = attr(child, "id")
-        if is_binary(notice) and notice != "", do: Store.put(:config, "tos:" <> phone <> ":" <> notice, attr(child, "stage") || "")
+
+        if is_binary(notice) and notice != "",
+          do: Store.put(:config, "tos:" <> phone <> ":" <> notice, attr(child, "stage") || "")
+
         t = Integer.to_string(System.system_time(:second))
 
         {:ok,
          push_iq_result(state, node, [
-           Codec.node("notice", %{"id" => notice || "0", "stage" => attr(child, "stage") || "0", "t" => t})
+           Codec.node("notice", %{
+             "id" => notice || "0",
+             "stage" => attr(child, "stage") || "0",
+             "t" => t
+           })
          ])}
 
       {"set", "trackable"} ->
         {:ok,
          push_iq_result(state, node, [
-           Codec.node("trackable", %{"id" => attr(child, "id") || "0", "result" => attr(child, "result") || "0"})
+           Codec.node("trackable", %{
+             "id" => attr(child, "id") || "0",
+             "result" => attr(child, "result") || "0"
+           })
          ])}
 
       {"get", "get_user_disclosures"} ->
@@ -369,7 +408,13 @@ defmodule WA.Session.IQ.Social do
 
         {:ok,
          push_iq_result(state, node, [
-           Codec.node("notice", %{"id" => "0", "t" => t, "version" => "1", "type" => "1", "stage" => "0"})
+           Codec.node("notice", %{
+             "id" => "0",
+             "t" => t,
+             "version" => "1",
+             "type" => "1",
+             "stage" => "0"
+           })
          ])}
 
       {"get", "get_disclosure_stage_by_id"} ->
@@ -387,14 +432,21 @@ defmodule WA.Session.IQ.Social do
 
         if notice_id != "" do
           t = Integer.to_string(System.system_time(:second))
-          {:ok, push_iq_result(state, node, [Codec.node("notice", %{"id" => notice_id, "stage" => "0", "t" => t})])}
+
+          {:ok,
+           push_iq_result(state, node, [
+             Codec.node("notice", %{"id" => notice_id, "stage" => "0", "t" => t})
+           ])}
         else
           {:ok, push_iq_result(state, node, [])}
         end
 
       {"set", "delete"} ->
         notice_id = attr(child, "id")
-        if is_binary(notice_id) and notice_id != "", do: Store.delete(:config, "tos:" <> phone <> ":" <> notice_id)
+
+        if is_binary(notice_id) and notice_id != "",
+          do: Store.delete(:config, "tos:" <> phone <> ":" <> notice_id)
+
         {:ok, push_iq_result(state, node, [])}
 
       {"set", "request"} ->
@@ -405,7 +457,6 @@ defmodule WA.Session.IQ.Social do
         {:ok, push_iq_result(state, node, [])}
     end
   end
-
 
   def handle_blocklist_iq(state, node, child) do
     type = attr(node, "type") || "get"
@@ -610,18 +661,30 @@ defmodule WA.Session.IQ.Social do
       jid = (profile_child && attr(profile_child, "jid")) || state.jid
       stored = Store.get(:config, "business_profile:" <> jid) || %{}
 
+      # Only include non-empty text nodes (WA Web's contentString() throws on empty).
+      text_children =
+        [
+          {"address", stored["address"]},
+          {"email", stored["email"]},
+          {"description", stored["description"]},
+          {"website", stored["website"]}
+        ]
+        |> Enum.filter(fn {_t, v} -> is_binary(v) and v != "" end)
+        |> Enum.map(fn {t, v} -> Codec.text_node(t, %{}, v) end)
+
       profile =
-        Codec.node("profile", %{"jid" => jid}, [
-          Codec.text_node("address", %{}, stored["address"] || ""),
-          Codec.text_node("email", %{}, stored["email"] || ""),
-          Codec.text_node("description", %{}, stored["description"] || ""),
-          Codec.text_node("website", %{}, stored["website"] || ""),
-          Codec.node("cover_photo", %{"id" => stored["cover_photo"] || ""}),
-          Codec.node("business_hours", %{"timezone" => "UTC"}, []),
-          Codec.node("categories", %{}, []),
-          Codec.node("profile_options", %{}, []),
-          Codec.node("aea_account_type", %{"value" => ""})
-        ])
+        Codec.node(
+          "profile",
+          %{"jid" => jid, "tag" => attr(profile_child, "tag") || "1"},
+          text_children ++
+            cover_photo_node(stored) ++
+            [
+              Codec.node("business_hours", %{"timezone" => "UTC"}, []),
+              Codec.node("categories", %{}, []),
+              Codec.node("profile_options", %{}, []),
+              Codec.node("aea_account_type", %{"value" => ""})
+            ]
+        )
 
       {:ok,
        push_iq_result(state, node, [
@@ -630,4 +693,15 @@ defmodule WA.Session.IQ.Social do
     end
   end
 
+  # <cover_photo> content must be a valid URL (WA Web runs new URL(content));
+  # omit the node entirely unless we have one.
+  defp cover_photo_node(%{"cover_photo" => url}) when is_binary(url) do
+    if String.starts_with?(url, "http://") or String.starts_with?(url, "https://") do
+      [Codec.text_node("cover_photo", %{"id" => url}, url)]
+    else
+      []
+    end
+  end
+
+  defp cover_photo_node(_), do: []
 end

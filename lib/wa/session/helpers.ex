@@ -13,7 +13,9 @@ defmodule WA.Session.Helpers do
   alias WA.Features.Pairing
   alias WA.Core.Store
   alias WA.Core.Telemetry
-  @compile {:inline, attr: 2, maybe_attr: 3, group_server_target?: 1, b64: 1, unb64: 1, has_field?: 2}
+
+  @compile {:inline,
+            attr: 2, maybe_attr: 3, group_server_target?: 1, b64: 1, unb64: 1, has_field?: 2}
 
   @server_jid "s.whatsapp.net"
 
@@ -40,7 +42,6 @@ defmodule WA.Session.Helpers do
       |> push_out(node)
     end
   end
-
 
   def text_content(nil), do: nil
   def text_content(%{"content" => c}) when is_binary(c), do: c
@@ -104,7 +105,6 @@ defmodule WA.Session.Helpers do
     end
   end
 
-
   defp target_exists?(jid) when is_binary(jid) do
     if Store.get(:devices, jid) != nil do
       true
@@ -141,15 +141,21 @@ defmodule WA.Session.Helpers do
 
       [] ->
         if target_exists?(target_jid) do
-          Logger.info("Session #{state.conn_id}: queueing #{node["tag"]} for #{target_jid} (size #{Store.queue_size(target_jid) + 1})")
+          Logger.info(
+            "Session #{state.conn_id}: queueing #{node["tag"]} for #{target_jid} (size #{Store.queue_size(target_jid) + 1})"
+          )
+
           _size = Store.enqueue(target_jid, node)
         else
-          Logger.debug("Session #{state.conn_id}: dropping #{node["tag"]} for unknown target #{target_jid}")
+          Logger.debug(
+            "Session #{state.conn_id}: dropping #{node["tag"]} for unknown target #{target_jid}"
+          )
         end
 
         state =
           if node["tag"] == "message" do
             is_group = is_group_jid(attr(node, "from") || "")
+
             receipt_from =
               cond do
                 is_group -> attr(node, "from")
@@ -157,7 +163,10 @@ defmodule WA.Session.Helpers do
               end
 
             extra =
-              (if is_binary(receipt_from) and receipt_from != "", do: %{"from" => receipt_from}, else: %{})
+              if(is_binary(receipt_from) and receipt_from != "",
+                do: %{"from" => receipt_from},
+                else: %{}
+              )
               |> Map.merge(if is_group, do: %{"participant" => target_jid}, else: %{})
 
             receipt =
@@ -180,7 +189,6 @@ defmodule WA.Session.Helpers do
         {:ok, state}
     end
   end
-
 
   ## ── Push helpers ────────────────────────────────────────────────────
 
@@ -209,11 +217,25 @@ defmodule WA.Session.Helpers do
   end
 
   def push_iq_result(state, req, children) do
+    # w:g2 responses must carry from in domain g.us (group JID or g.us) — WA Web's
+    # Smax group parsers assert this (e.g. group create fails otherwise).
+    from =
+      case attr(req, "xmlns") do
+        "w:g2" ->
+          case attr(req, "to") do
+            to when is_binary(to) and to != "" and to != "@g.us" -> to
+            _ -> "g.us"
+          end
+
+        _ ->
+          @server_jid
+      end
+
     attrs =
       %{
         "type" => "result",
         "id" => attr(req, "id") || "",
-        "from" => @server_jid,
+        "from" => from,
         "t" => Integer.to_string(System.system_time(:second))
       }
       |> maybe_attr("xmlns", attr(req, "xmlns"))
@@ -224,14 +246,18 @@ defmodule WA.Session.Helpers do
 
   def push_iq_error(state, req, text, code) do
     response =
-      Codec.node("iq", %{
-        "type" => "error",
-        "id" => attr(req, "id") || "",
-        "from" => @server_jid,
-        "t" => Integer.to_string(System.system_time(:second))
-      }, [
-        Codec.node("error", %{"code" => Integer.to_string(code), "text" => text})
-      ])
+      Codec.node(
+        "iq",
+        %{
+          "type" => "error",
+          "id" => attr(req, "id") || "",
+          "from" => @server_jid,
+          "t" => Integer.to_string(System.system_time(:second))
+        },
+        [
+          Codec.node("error", %{"code" => Integer.to_string(code), "text" => text})
+        ]
+      )
 
     push_out(state, response)
   end
@@ -272,7 +298,10 @@ defmodule WA.Session.Helpers do
   def has_field?(fields, name), do: is_map_key(fields, name)
 
   def varint_value(%{"wire" => "varint", "value" => value}) when is_integer(value), do: value
-  def varint_value(%{"wire" => "varint", "value" => value}) when is_binary(value), do: String.to_integer(value)
+
+  def varint_value(%{"wire" => "varint", "value" => value}) when is_binary(value),
+    do: String.to_integer(value)
+
   def varint_value(_), do: nil
 
   def ok_or(nil, reason), do: {:error, reason}
@@ -282,5 +311,8 @@ defmodule WA.Session.Helpers do
 
   def short_ref(ref), do: binary_part(Pairing.ref_id(ref), 0, 8)
 
-  def random_suffix, do: Integer.to_string(:rand.uniform(1_000_000)) <> "-" <> Integer.to_string(System.unique_integer([:positive]))
+  def random_suffix,
+    do:
+      Integer.to_string(:rand.uniform(1_000_000)) <>
+        "-" <> Integer.to_string(System.unique_integer([:positive]))
 end

@@ -219,17 +219,16 @@ defmodule WA.Session do
   def handle_info(:keepalive, %{stage: :ready} = state) do
     Process.send_after(self(), :keepalive, @keepalive_ms)
 
+    # XMPP ping: clients answer `<iq type="result" to="s.whatsapp.net">`. WA Web
+    # only handles `xmlns="urn:xmpp:ping"` here (a `w:p` ping is rejected).
     ping =
-      Codec.node(
-        "iq",
-        %{
-          "id" => "ping-" <> random_suffix(),
-          "type" => "get",
-          "xmlns" => "w:p",
-          "to" => @server_jid
-        },
-        [Codec.node("ping")]
-      )
+      Codec.node("iq", %{
+        "id" => "ping-" <> random_suffix(),
+        "type" => "get",
+        "xmlns" => "urn:xmpp:ping",
+        "from" => @server_jid,
+        "to" => state.jid || @server_jid
+      })
 
     {:noreply, push_out(state, ping)}
   end

@@ -82,6 +82,7 @@ defmodule WA.Session.Group.IQ do
       ephemeral: parse_int(attr(Codec.child(child, "ephemeral") || %{"attrs" => %{}}, "expiration"), 0),
       member_add_mode: text_content(Codec.child(child, "member_add_mode")) || "all_member_add",
       join_approval: join_approval?(child),
+      addressing_mode: create_addressing_mode(state, child),
       is_parent: parent_node != nil,
       default_membership_approval_mode:
         (parent_node && attr(parent_node, "default_membership_approval_mode")) || "request_required",
@@ -583,15 +584,23 @@ defmodule WA.Session.Group.IQ do
   # Deliver a w:gp2 group change notification to every device of the given
   # member user JIDs.
   def notify_group(state, group, recipient_jids, sender_jid, change_children) do
+    lid_group? = group["addressing_mode"] == "lid"
     targets = recipient_jids |> Enum.flat_map(&Groups.device_jids_for_user/1) |> Enum.uniq()
     sender_lid = if WA.Core.JID.pn?(sender_jid || ""), do: lid_for(sender_jid), else: sender_jid
+
+    change_children =
+      if lid_group? do
+        Enum.map(change_children, &lidify_participants(&1, "lid"))
+      else
+        change_children
+      end
 
     base_attrs =
       %{
         "id" => "gp-" <> random_suffix(),
         "type" => "w:gp2",
         "from" => group["jid"],
-        "participant" => sender_jid || "",
+        "participant" => (lid_group? && sender_lid) || sender_jid || "",
         "t" => Integer.to_string(System.system_time(:second))
       }
       |> maybe_attr("participant_lid", sender_lid)
@@ -599,7 +608,8 @@ defmodule WA.Session.Group.IQ do
     now = Integer.to_string(System.system_time(:second))
 
     Enum.reduce(targets, state, fn target, acc ->
-      attrs = Map.put(base_attrs, "to", strip_device(target))
+      to_jid = if lid_group?, do: (lid_for(target) || strip_device(target)), else: strip_device(target)
+      attrs = Map.put(base_attrs, "to", to_jid)
       notification = %{"tag" => "notification", "attrs" => attrs, "children" => change_children}
       {:ok, acc} = deliver_one(acc, notification, target)
 
@@ -631,27 +641,90 @@ defmodule WA.Session.Group.IQ do
     end)
   end
 
-  def participant_node(p) do
+  def participant_node(p), do: participant_node(p, "pn")
+
+  def participant_node(p, "lid") do
+    lid_jid = p["lid"] || p["jid"]
+
+    %{"jid" => lid_jid}
+    |> maybe_attr("lid", p["lid"])
+    |> maybe_attr("phone_number", if(lid_jid != p["jid"], do: p["jid"], else: nil))
+    |> maybe_attr("type", p["role"])
+    |> then(&Codec.node("participant", &1))
+  end
+
+  def participant_node(p, _) do
     %{"jid" => p["jid"]}
     |> maybe_attr("lid", p["lid"])
     |> maybe_attr("type", p["role"])
     |> then(&Codec.node("participant", &1))
   end
 
+  defp lidify_participants(node, "lid") when is_map(node) do
+    updated_children =
+      Enum.map(node["children"] || [], fn
+        %{"tag" => "participant"} = pc -> lidify_participant_node(pc)
+        other -> lidify_participants(other, "lid")
+      end)
+
+    Map.put(node, "children", updated_children)
+  end
+
+  defp lidify_participants(node, _), do: node
+
+  defp lidify_participant_node(pc) do
+    pn_jid = attr(pc, "jid") || ""
+    lid_jid = if WA.Core.JID.lid?(pn_jid), do: pn_jid, else: lid_for(pn_jid)
+    lid_jid = lid_jid || pn_jid
+
+    attrs =
+      (pc["attrs"] || %{})
+      |> Map.put("jid", lid_jid)
+      |> then(fn a -> if lid_jid != pn_jid and pn_jid != "", do: Map.put(a, "phone_number", pn_jid), else: a end)
+
+    Map.put(pc, "attrs", attrs)
+  end
+
+  # Default new groups to LID addressing per current WA protocol (WA Web creates
+  # LID-addressed groups by default). Spec-defined overrides on <create>:
+  # <addressing_mode_override mode="lid|pn"/> and <created_as_lid/>.
+  defp create_addressing_mode(_state, child) do
+    override = Codec.child(child, "addressing_mode_override")
+
+    cond do
+      attr(child, "addressing_mode") in ["lid", "pn"] ->
+        attr(child, "addressing_mode")
+
+      override && attr(override, "mode") in ["lid", "pn"] ->
+        attr(override, "mode")
+
+      Codec.child(child, "created_as_lid") != nil ->
+        "lid"
+
+      true ->
+        "lid"
+    end
+  end
+
   defp group_node(group) do
+    mode = group["addressing_mode"] || "pn"
+    lid_mode? = mode == "lid"
+    creator = if lid_mode?, do: (lid_for(group["creator"]) || group["creator"]), else: group["creator"]
+    subj_owner = if lid_mode?, do: (lid_for(group["subject_owner"] || group["creator"]) || group["creator"]), else: (group["subject_owner"] || group["creator"])
+
     attrs = %{
       "id" => group["id"],
       "jid" => group["jid"],
-      "creator" => group["creator"],
+      "creator" => creator,
       "subject" => group["subject"] || "",
       "s_t" => Integer.to_string(group["subject_time"] || 0),
-      "s_o" => group["subject_owner"] || group["creator"],
+      "s_o" => subj_owner,
       "creation" => Integer.to_string(group["creation"] || 0),
       "size" => Integer.to_string(length(group["participants"] || [])),
-      "addressing_mode" => "pn"
+      "addressing_mode" => mode
     }
 
-    participant_nodes = Enum.map(group["participants"] || [], &participant_node/1)
+    participant_nodes = Enum.map(group["participants"] || [], &participant_node(&1, mode))
 
     description_nodes =
       if (group["description"] || "") != "" do
@@ -676,9 +749,12 @@ defmodule WA.Session.Group.IQ do
         if(group["locked"], do: Codec.node("locked")),
         Codec.node("ephemeral", %{"expiration" => Integer.to_string(group["ephemeral"] || 0)}),
         Codec.text_node("member_add_mode", %{}, group["member_add_mode"] || "all_member_add"),
-        Codec.node("membership_approval_mode", %{}, [
-          Codec.node("group_join", %{"state" => if(group["join_approval"], do: "on", else: "off")})
-        ]),
+        # WA Web's parser only accepts group_join state="on" here and treats the
+        # node as invalid on "off" — omit it when join approval is disabled.
+        if(group["join_approval"],
+          do: Codec.node("membership_approval_mode", %{}, [Codec.node("group_join", %{"state" => "on"})]),
+          else: nil
+        ),
         if(group["is_parent"],
           do:
             Codec.node("parent", %{

@@ -14,7 +14,15 @@ const
   CmdVerifyXEdDSA = 0x06'u8
   CmdMlkem512Keygen = 0x07'u8
   CmdMlkem512Decap = 0x08'u8
+  CmdEd25519BaseScalar = 0x09'u8
+  CmdEd25519ScalarMult = 0x0A'u8
   MaxFrame = 16 * 1024 * 1024
+
+# libsodium bindings (linked via --passL:-lsodium, see Dockerfile)
+proc sodiumBaseScalar(q: ptr byte, n: ptr byte): cint {.
+  importc: "crypto_scalarmult_ed25519_base", header: "<sodium.h>".}
+proc sodiumScalarMult(q: ptr byte, n: ptr byte, p: ptr byte): cint {.
+  importc: "crypto_scalarmult_ed25519", header: "<sodium.h>".}
 
 type
   SchemaField = tuple[name: string, number: int]
@@ -327,6 +335,24 @@ proc main() =
         if payload.len != 1632 + 768:
           raise newException(ValueError, "mlkem decap expects dk(1632)||ct(768)")
         outBytes = mlkemDecaps(payload[0 .. 1631], payload[1632 .. ^1])
+      of CmdEd25519BaseScalar:
+        let s = fromB64(parseJson(cast[string](payload))["scalar"].getStr())
+        if s.len != 32:
+          raise newException(ValueError, "scalar must be 32 bytes")
+        var q = newSeq[byte](32)
+        if sodiumBaseScalar(addr q[0], unsafeAddr s[0]) != 0:
+          raise newException(ValueError, "base scalarmult failed")
+        outBytes = q
+      of CmdEd25519ScalarMult:
+        let j = parseJson(cast[string](payload))
+        let s = fromB64(j["scalar"].getStr())
+        let p = fromB64(j["point"].getStr())
+        if s.len != 32 or p.len != 32:
+          raise newException(ValueError, "scalar and point must be 32 bytes")
+        var q = newSeq[byte](32)
+        if sodiumScalarMult(addr q[0], unsafeAddr s[0], unsafeAddr p[0]) != 0:
+          raise newException(ValueError, "point scalarmult failed")
+        outBytes = q
       else:
         raise newException(ValueError, "unknown command: " & $cmd)
       writePacket(0'u8, reqId, outBytes)

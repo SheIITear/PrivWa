@@ -8,6 +8,7 @@ defmodule WA.Session.MEX do
   import WA.Session.Helpers
   require Logger
   alias WA.Codec
+
   def handle_mex_iq(state, node, child) do
     query =
       if child["tag"] == "query" do
@@ -57,6 +58,7 @@ defmodule WA.Session.MEX do
   @mex_newsletter_admin_info ~w(26278439461859188 9801384413216421 7130823597031706)
 
   @mex_set_status "9152604461510864"
+  @mex_text_status_list "24072923595647473"
   @mex_delete_newsletter "30062808666639665"
   @mex_change_owner ~w(7341777602580933 9546742745432473)
   @mex_demote ~w(6551828931592903 9880997548630971)
@@ -97,14 +99,56 @@ defmodule WA.Session.MEX do
       query_id in @ios_mex_ids ->
         ios_mex_response(query_id, vars, state)
 
+      # FetchTextStatusList: vars.input = [%{"jid" => ...}] -> one entry per jid
+      # (WA Web errors with "No response for jid in batch" for missing jids).
+      WA.Session.MEX.ContactDiscovery.handles?(query_id) ->
+        WA.Session.MEX.ContactDiscovery.response(vars)
+
+      query_id == @mex_text_status_list ->
+        entries =
+          case vars["input"] do
+            list when is_list(list) -> list
+            %{} = m -> List.wrap(m["input"] || [])
+            _ -> []
+          end
+
+        items =
+          Enum.flat_map(entries, fn item ->
+            jid = if is_map(item), do: item["jid"] || item["id"], else: item
+
+            if is_binary(jid) and jid != "" do
+              phone = phone_part(jid)
+              text = WA.Session.Privacy.status_text(phone)
+              ts = WA.Session.Privacy.status_ts(phone)
+
+              [
+                %{
+                  "jid" => jid,
+                  "text" => text || "",
+                  "last_update_time" => ts,
+                  "ephemeral_duration_sec" => 0
+                }
+              ]
+            else
+              []
+            end
+          end)
+
+        %{"xwa2_text_status_list" => items}
+
       query_id == @mex_set_status ->
         input = vars["input"] || %{}
 
         text =
           cond do
-            is_binary(input["text"]) -> input["text"]
-            is_map(input["emoji"]) and is_binary(input["emoji"]["content"]) -> input["emoji"]["content"]
-            true -> nil
+            is_binary(input["text"]) ->
+              input["text"]
+
+            is_map(input["emoji"]) and is_binary(input["emoji"]["content"]) ->
+              input["emoji"]["content"]
+
+            true ->
+              nil
           end
 
         if is_binary(text) do
@@ -129,14 +173,27 @@ defmodule WA.Session.MEX do
         mex_follow(state, vars["newsletter_id"], query_id)
 
       query_id in @mex_newsletter_subscribed and not is_binary(vars["newsletter_id"]) ->
-        %{"xwa2_newsletter_subscribed" => Enum.map(WA.Features.Newsletters.list_for(state.jid), &WA.Features.Newsletters.metadata(&1, state.jid))}
+        %{
+          "xwa2_newsletter_subscribed" =>
+            Enum.map(
+              WA.Features.Newsletters.list_for(state.jid),
+              &WA.Features.Newsletters.metadata(&1, state.jid)
+            )
+        }
 
       query_id in @mex_newsletter_unfollow ->
         mex_unfollow(state, vars["newsletter_id"], query_id)
 
       query_id in @mex_newsletter_create ->
         input = vars["newsletter_input"] || vars["input"] || %{}
-        newsletter = WA.Features.Newsletters.create(state.jid, input["name"] || "", input["description"] || "")
+
+        newsletter =
+          WA.Features.Newsletters.create(
+            state.jid,
+            input["name"] || "",
+            input["description"] || ""
+          )
+
         %{"xwa2_newsletter_create" => WA.Features.Newsletters.metadata(newsletter, state.jid)}
 
       query_id in @mex_newsletter_update ->
@@ -172,8 +229,12 @@ defmodule WA.Session.MEX do
       query_id in @mex_newsletter_mute and is_binary(vars["newsletter_id"]) ->
         mute? =
           cond do
-            query_id in ~w(6274038279359549 5971669009605755 29766401636284406) -> true
-            query_id in ~w(6068417879924485 6104029483058502 9864994326891137) -> false
+            query_id in ~w(6274038279359549 5971669009605755 29766401636284406) ->
+              true
+
+            query_id in ~w(6068417879924485 6104029483058502 9864994326891137) ->
+              false
+
             true ->
               input = parse_mex_input(vars["input"])
               input["mute"] == true or input["muted"] == true or input["action"] == "mute"
@@ -186,10 +247,20 @@ defmodule WA.Session.MEX do
           n ->
             cond do
               query_id == "29766401636284406" ->
-                %{"xwa2_newsletter_mute_v2" => %{"id" => n["jid"], "state" => %{"type" => "active"}}}
+                %{
+                  "xwa2_newsletter_mute_v2" => %{
+                    "id" => n["jid"],
+                    "state" => %{"type" => "active"}
+                  }
+                }
 
               query_id == "9864994326891137" ->
-                %{"xwa2_newsletter_unmute_v2" => %{"id" => n["jid"], "state" => %{"type" => "active"}}}
+                %{
+                  "xwa2_newsletter_unmute_v2" => %{
+                    "id" => n["jid"],
+                    "state" => %{"type" => "active"}
+                  }
+                }
 
               true ->
                 %{"xwa2_newsletter_update" => WA.Features.Newsletters.metadata(n, state.jid)}
@@ -203,7 +274,12 @@ defmodule WA.Session.MEX do
 
         case WA.Features.Newsletters.get(jid) do
           nil ->
-            %{"xwa2_newsletter_update_user_setting" => %{"id" => jid, "state" => %{"type" => "active"}}}
+            %{
+              "xwa2_newsletter_update_user_setting" => %{
+                "id" => jid,
+                "state" => %{"type" => "active"}
+              }
+            }
 
           _n ->
             n = WA.Features.Newsletters.set_muted(jid, state.jid, mute?)
@@ -219,14 +295,25 @@ defmodule WA.Session.MEX do
       query_id in @mex_newsletter_fetch ->
         input = parse_mex_input(vars["input"])
         found = mex_find_newsletter(input)
-        %{"xwa2_newsletter" => if(found, do: WA.Features.Newsletters.metadata(found, state.jid), else: nil)}
+
+        %{
+          "xwa2_newsletter" =>
+            if(found, do: WA.Features.Newsletters.metadata(found, state.jid), else: nil)
+        }
 
       query_id in @mex_newsletter_recommended ->
-        list = WA.Features.Newsletters.list_all() |> Enum.map(&WA.Features.Newsletters.metadata(&1, state.jid))
+        list =
+          WA.Features.Newsletters.list_all()
+          |> Enum.map(&WA.Features.Newsletters.metadata(&1, state.jid))
 
         %{
           "xwa2_newsletters_recommended" => %{
-            "page_info" => %{"hasNextPage" => "false", "hasPreviousPage" => "false", "startCursor" => "", "endCursor" => ""},
+            "page_info" => %{
+              "hasNextPage" => "false",
+              "hasPreviousPage" => "false",
+              "startCursor" => "",
+              "endCursor" => ""
+            },
             "result" => list
           }
         }
@@ -238,7 +325,8 @@ defmodule WA.Session.MEX do
         list =
           WA.Features.Newsletters.list_all()
           |> Enum.filter(fn n ->
-            not is_binary(search) or search == "" or String.contains?(String.downcase(n["name"] || ""), String.downcase(search))
+            not is_binary(search) or search == "" or
+              String.contains?(String.downcase(n["name"] || ""), String.downcase(search))
           end)
           |> Enum.map(&WA.Features.Newsletters.metadata(&1, state.jid))
 
@@ -249,7 +337,12 @@ defmodule WA.Session.MEX do
 
         %{
           key => %{
-            "page_info" => %{"hasNextPage" => "false", "hasPreviousPage" => "false", "startCursor" => "", "endCursor" => ""},
+            "page_info" => %{
+              "hasNextPage" => "false",
+              "hasPreviousPage" => "false",
+              "startCursor" => "",
+              "endCursor" => ""
+            },
             "result" => list
           }
         }
@@ -299,18 +392,18 @@ defmodule WA.Session.MEX do
               if query_id == "7130823597031706" do
                 %{"xwa2_newsletter_admin" => %{"id" => jid, "admin_count" => 1}}
               else
-              %{
-                "xwa2_newsletter_admin" => %{
-                  "id" => jid,
-                  "admin_count" => 1,
-                  "admin_profile" => %{
-                    "id" => n["owner"] || "",
-                    "name" => n["name"] || "",
-                    "picture" => %{"id" => "", "direct_path" => ""}
-                  },
-                  "admin_settings" => %{"admin_profiles_enabled" => true}
+                %{
+                  "xwa2_newsletter_admin" => %{
+                    "id" => jid,
+                    "admin_count" => 1,
+                    "admin_profile" => %{
+                      "id" => n["owner"] || "",
+                      "name" => n["name"] || "",
+                      "picture" => %{"id" => "", "direct_path" => ""}
+                    },
+                    "admin_settings" => %{"admin_profiles_enabled" => true}
+                  }
                 }
-              }
               end
             end
         end
@@ -404,7 +497,13 @@ defmodule WA.Session.MEX do
             n ->
               owner = n["owner"] || ""
 
-              [%{"id" => owner, "name" => n["name"] || "", "picture" => %{"id" => "", "direct_path" => ""}}]
+              [
+                %{
+                  "id" => owner,
+                  "name" => n["name"] || "",
+                  "picture" => %{"id" => "", "direct_path" => ""}
+                }
+              ]
           end
 
         %{"xwa2_newsletter_admin_profiles" => %{"admin_profiles" => profiles}}
@@ -430,7 +529,11 @@ defmodule WA.Session.MEX do
         n = WA.Features.Newsletters.update_pins(jid, ids, mode)
         pinned = (n && n["pinned_messages"]) || []
 
-        key = if query_id == @mex_pin, do: "xwa2_newsletter_pin_messages", else: "xwa2_newsletter_unpin_messages"
+        key =
+          if query_id == @mex_pin,
+            do: "xwa2_newsletter_pin_messages",
+            else: "xwa2_newsletter_unpin_messages"
+
         %{key => %{"id" => jid, "thread_metadata" => %{"pinned_messages" => pinned}}}
 
       query_id == @mex_poll_voters ->
@@ -443,7 +546,9 @@ defmodule WA.Session.MEX do
 
         reactions =
           case WA.Features.Newsletters.find_message(jid, server_id) do
-            nil -> []
+            nil ->
+              []
+
             m ->
               (m["reactions"] || %{})
               |> Enum.map(fn {code, _count} ->
@@ -454,12 +559,20 @@ defmodule WA.Session.MEX do
         %{"xwa2_newsletters_reaction_sender_list" => %{"reactions" => reactions}}
 
       query_id == @mex_qresp_state ->
-        %{"xwa2_newsletter_question_response_state_update" => %{"id" => vars["newsletter_id"] || ""}}
+        %{
+          "xwa2_newsletter_question_response_state_update" => %{
+            "id" => vars["newsletter_id"] || ""
+          }
+        }
 
       query_id == @mex_admin_profile_setting ->
         jid = vars["newsletter_id"] || ""
         n = WA.Features.Newsletters.get(jid)
-        %{"xwa2_newsletter_update" => if(n, do: WA.Features.Newsletters.metadata(n, state.jid), else: %{"id" => jid})}
+
+        %{
+          "xwa2_newsletter_update" =>
+            if(n, do: WA.Features.Newsletters.metadata(n, state.jid), else: %{"id" => jid})
+        }
 
       query_id == @mex_enforcements ->
         %{
@@ -479,11 +592,19 @@ defmodule WA.Session.MEX do
         %{"xwa2_newsletters_admin_capabilities" => []}
 
       query_id in [@mex_star_inc, @mex_star_dec] ->
-        key = if query_id == @mex_star_inc, do: "xwa2_newsletter_counter_increment", else: "xwa2_newsletter_counter_decrement"
+        key =
+          if query_id == @mex_star_inc,
+            do: "xwa2_newsletter_counter_increment",
+            else: "xwa2_newsletter_counter_decrement"
+
         %{key => %{"id" => vars["newsletter_id"] || ""}}
 
       query_id in [@mex_paid_label, @mex_ai_label] ->
-        key = if query_id == @mex_paid_label, do: "xwa2_newsletter_label_paid_partnership", else: "xwa2_newsletter_label_ai_content"
+        key =
+          if query_id == @mex_paid_label,
+            do: "xwa2_newsletter_label_paid_partnership",
+            else: "xwa2_newsletter_label_ai_content"
+
         %{key => %{"id" => vars["newsletter_id"] || ""}}
 
       query_id == @mex_domain_preview ->
@@ -517,12 +638,23 @@ defmodule WA.Session.MEX do
     input = parse_mex_input(vars["input"])
 
     candidates =
-      [input["server_ids"], input["message_ids"], input["server_id"], input["message_id"],
-       vars["server_ids"], vars["server_id"]] ++
-        (case input["messages"] do
-           list when is_list(list) -> Enum.map(list, fn m -> if is_map(m), do: m["server_id"] || m["message_id"], else: m end)
-           _ -> []
-         end)
+      [
+        input["server_ids"],
+        input["message_ids"],
+        input["server_id"],
+        input["message_id"],
+        vars["server_ids"],
+        vars["server_id"]
+      ] ++
+        case input["messages"] do
+          list when is_list(list) ->
+            Enum.map(list, fn m ->
+              if is_map(m), do: m["server_id"] || m["message_id"], else: m
+            end)
+
+          _ ->
+            []
+        end
 
     candidates
     |> List.flatten()
@@ -705,7 +837,12 @@ defmodule WA.Session.MEX do
 
       updated ->
         if query_id == "9767147403369991" do
-          %{"xwa2_newsletter_leave_v2" => %{"id" => updated["jid"], "state" => %{"type" => "active"}}}
+          %{
+            "xwa2_newsletter_leave_v2" => %{
+              "id" => updated["jid"],
+              "state" => %{"type" => "active"}
+            }
+          }
         else
           %{"xwa2_newsletter_update" => WA.Features.Newsletters.metadata(updated, state.jid)}
         end

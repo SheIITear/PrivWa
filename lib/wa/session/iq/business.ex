@@ -1,5 +1,4 @@
 defmodule WA.Session.IQ.Business do
-
   import WA.Session.Helpers
   alias WA.Codec
   alias WA.Core.Store
@@ -259,7 +258,12 @@ defmodule WA.Session.IQ.Business do
     case child["tag"] do
       "product_list" ->
         jid = attr(child, "jid") || ""
-        ids = Codec.children(child) |> Enum.filter(&(&1["tag"] == "id")) |> Enum.map(&(text_content(&1) || ""))
+
+        ids =
+          Codec.children(child)
+          |> Enum.filter(&(&1["tag"] == "id"))
+          |> Enum.map(&(text_content(&1) || ""))
+
         catalog = catalog_for(jid)
         by_id = Map.new(catalog["products"] || [], fn p -> {to_string(p["id"]), p} end)
 
@@ -267,7 +271,9 @@ defmodule WA.Session.IQ.Business do
           ids
           |> Enum.map(fn id ->
             case Map.get(by_id, id) do
-              nil -> nil
+              nil ->
+                nil
+
               p ->
                 Codec.node("product", %{
                   "id" => to_string(p["id"] || ""),
@@ -379,24 +385,35 @@ defmodule WA.Session.IQ.Business do
         (stored["business_hours"] || [])
         |> Enum.map(fn attrs -> Codec.node("business_hours_config", attrs) end)
 
+      # WA Web's parser calls contentString() on present <address>/<email>/
+      # <description>, which throws on empty content — only send non-empty.
+      text_children =
+        [
+          {"address", stored["address"]},
+          {"email", stored["email"]},
+          {"description", stored["description"]}
+        ]
+        |> Enum.filter(fn {_t, v} -> is_binary(v) and v != "" end)
+        |> Enum.map(fn {t, v} -> Codec.text_node(t, %{}, v) end)
+
       profile =
-        Codec.node("profile", %{"jid" => jid}, [
-          Codec.text_node("address", %{}, stored["address"] || ""),
-          Codec.text_node("email", %{}, stored["email"] || ""),
-          Codec.text_node("description", %{}, stored["description"] || "")
-        ] ++
-          website_nodes ++
-          [
-            Codec.node("cover_photo", %{"id" => stored["cover_photo"] || ""}),
-            Codec.node(
-              "business_hours",
-              %{"timezone" => stored["business_hours_timezone"] || "UTC"},
-              hours_configs
-            ),
-            Codec.node("categories", %{}, []),
-            Codec.node("profile_options", %{}, []),
-            Codec.node("aea_account_type", %{"value" => ""})
-          ])
+        Codec.node(
+          "profile",
+          %{"jid" => jid, "tag" => attr(profile_child, "tag") || "1"},
+          text_children ++
+            website_nodes ++
+            cover_photo_node(stored) ++
+            [
+              Codec.node(
+                "business_hours",
+                %{"timezone" => stored["business_hours_timezone"] || "UTC"},
+                hours_configs
+              ),
+              Codec.node("categories", %{}, []),
+              Codec.node("profile_options", %{}, []),
+              Codec.node("aea_account_type", %{"value" => ""})
+            ]
+        )
 
       {:ok,
        push_iq_result(state, node, [
@@ -415,7 +432,8 @@ defmodule WA.Session.IQ.Business do
         catalog_query(Map.get(@catalog_queries, query_id), vars, state)
 
       query_id == @mex_merchant_compliance_get ->
-        info = Store.get(:config, "merchant_compliance:" <> phone) || default_merchant_compliance()
+        info =
+          Store.get(:config, "merchant_compliance:" <> phone) || default_merchant_compliance()
 
         %{
           "xfb_whatsapp_biz_merchant_compliance_info" => %{"merchant_info" => info}
@@ -473,7 +491,12 @@ defmodule WA.Session.IQ.Business do
         }
 
       query_id in ["26266473919627648", "26869203922665622"] ->
-        %{"whatsapp_catkit_typeahead_proxy" => %{"categories" => [], "not_a_biz" => %{"display_name" => "", "id" => ""}}}
+        %{
+          "whatsapp_catkit_typeahead_proxy" => %{
+            "categories" => [],
+            "not_a_biz" => %{"display_name" => "", "id" => ""}
+          }
+        }
 
       query_id == "25362864436721857" ->
         %{"xwa_whatsapp_get_pricing_tiers" => %{"price_tiers" => []}}
@@ -485,7 +508,12 @@ defmodule WA.Session.IQ.Business do
         %{
           "xwa_checkout_refresh_cart" => %{
             "cart" => %{
-              "price_details" => %{"currency" => "USD", "price_status" => "ok", "subtotal_amount" => "0", "total_amount" => "0"},
+              "price_details" => %{
+                "currency" => "USD",
+                "price_status" => "ok",
+                "subtotal_amount" => "0",
+                "total_amount" => "0"
+              },
               "products" => []
             }
           }
@@ -495,14 +523,32 @@ defmodule WA.Session.IQ.Business do
         %{"xwa_product_catalog_get_categories" => %{"categories" => []}}
 
       query_id == "27419506181072609" ->
-        %{"xwa_whatsapp_catalog_report_product" => %{"__typename" => "XWA2CatalogReportProduct", "success" => "true"}}
+        %{
+          "xwa_whatsapp_catalog_report_product" => %{
+            "__typename" => "XWA2CatalogReportProduct",
+            "success" => "true"
+          }
+        }
 
       query_id == "26652989367627867" ->
         # EditBizProfile: merge profile fields into stored business profile
         input = parse_map(vars["input"]) || %{}
         key = "business_profile:" <> phone
         existing = Store.get(:config, key) || %{}
-        updated = Map.merge(existing, Map.take(input, ["address", "email", "description", "websites", "business_hours_config", "cover_photo"]))
+
+        updated =
+          Map.merge(
+            existing,
+            Map.take(input, [
+              "address",
+              "email",
+              "description",
+              "websites",
+              "business_hours_config",
+              "cover_photo"
+            ])
+          )
+
         :ok = Store.put(:config, key, updated)
         %{"edit_wa_web_biz_profile" => "SUCCESS"}
 
@@ -513,7 +559,13 @@ defmodule WA.Session.IQ.Business do
         %{
           "xfb_wa_biz_linked_accounts" => %{
             "linked_accounts" => %{
-              "fb_page" => %{"ad_status" => %{"has_created_ad" => false}, "display_name" => "", "id" => "", "profile_picture" => %{"url" => ""}, "shown_on_profile" => ""},
+              "fb_page" => %{
+                "ad_status" => %{"has_created_ad" => false},
+                "display_name" => "",
+                "id" => "",
+                "profile_picture" => %{"url" => ""},
+                "shown_on_profile" => ""
+              },
               "wa_ad_identity" => %{"ad_status" => %{"has_created_ad" => false}, "id" => ""}
             }
           }
@@ -529,12 +581,14 @@ defmodule WA.Session.IQ.Business do
 
   defp parse_map(nil), do: nil
   defp parse_map(v) when is_map(v), do: v
+
   defp parse_map(v) when is_binary(v) do
     case JSON.decode(v) do
       {:ok, m} when is_map(m) -> m
       _ -> nil
     end
   end
+
   defp parse_map(_), do: nil
 
   defp default_merchant_compliance do
@@ -686,4 +740,16 @@ defmodule WA.Session.IQ.Business do
       "status_info" => %{"status" => p["status"] || "ACTIVE", "can_appeal" => false}
     }
   end
+
+  # <cover_photo> content must be a valid URL (WA Web runs new URL(content));
+  # omit the node entirely unless we have one.
+  defp cover_photo_node(%{"cover_photo" => url}) when is_binary(url) do
+    if String.starts_with?(url, "http://") or String.starts_with?(url, "https://") do
+      [Codec.text_node("cover_photo", %{"id" => url}, url)]
+    else
+      []
+    end
+  end
+
+  defp cover_photo_node(_), do: []
 end

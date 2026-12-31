@@ -32,7 +32,11 @@ defmodule WA.Session.Presence do
     if type == "subscribe" do
       :ets.insert(:wa_presence_subs, {target, subscriber})
       {p_type, t} = presence_of(target)
-      node = presence_for(target, subscriber, p_type, t) || presence_for(target, subscriber, "unavailable", t)
+
+      node =
+        presence_for(target, subscriber, p_type, t) ||
+          presence_for(target, subscriber, "unavailable", t)
+
       # Reply directly to the subscribing session (deliver_one would skip self).
       {:ok, push_out(state, node)}
     else
@@ -92,7 +96,7 @@ defmodule WA.Session.Presence do
       true ->
         attrs =
           %{
-            "from" => target_user,
+            "from" => presence_from_jid(target_user),
             "to" => to_dev,
             "type" => type,
             "t" => Integer.to_string(t)
@@ -104,7 +108,10 @@ defmodule WA.Session.Presence do
               a
             end
           end)
-          |> maybe_attr("name", name || (target_phone && WA.Session.Privacy.push_name(target_phone)))
+          |> maybe_attr(
+            "name",
+            name || (target_phone && WA.Session.Privacy.push_name(target_phone))
+          )
 
         children = if type == "unavailable" and last_visible?, do: [last_seen_node(t)], else: []
         %{"tag" => "presence", "attrs" => attrs, "children" => children}
@@ -127,6 +134,23 @@ defmodule WA.Session.Presence do
     end
   end
 
+  # WA Web's presence parser (`WASmaxPresenceServerUpdateRPC`) requires `from`
+  # to be a LID user JID (or a group JID with count). Send `<lid_user>@lid`.
+  defp presence_from_jid(jid) when is_binary(jid) do
+    cond do
+      WA.Core.JID.lid?(jid) or WA.Core.JID.group?(jid) ->
+        jid
+
+      true ->
+        case WA.Core.Accounts.get_account(phone_part(jid)) do
+          %{lid_user: lid} when not is_nil(lid) -> Integer.to_string(lid) <> "@lid"
+          _ -> jid
+        end
+    end
+  end
+
+  defp presence_from_jid(jid), do: jid
+
   defp phone_of(_), do: nil
 
   defp relay_presence(state, node, to) do
@@ -143,7 +167,7 @@ defmodule WA.Session.Presence do
       Enum.reduce(targets, {:ok, state}, fn target, {:ok, acc} ->
         attrs =
           (node["attrs"] || %{})
-          |> Map.put("from", sender)
+          |> Map.put("from", presence_from_jid(sender))
           |> Map.put("to", target)
           |> Map.put("t", now)
 
@@ -232,5 +256,4 @@ defmodule WA.Session.Presence do
 
     {:ok, acc}
   end
-
 end

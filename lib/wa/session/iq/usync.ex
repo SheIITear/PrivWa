@@ -74,13 +74,16 @@ defmodule WA.Session.IQ.USync do
       (listed ++ sided)
       |> Enum.map(fn user ->
         jid_attr = attr(user, "jid") || ""
-        phone = Codec.child_content(user, "contact")
+        # WA Web sometimes sends Wid strings like "+<digits>@c.us" as contact
+        # content; strip any @domain suffix and normalize to "+<digits>".
+        raw_phone = Codec.child_content(user, "contact")
+        phone = normalize_usync_phone(raw_phone)
 
         cond do
           jid_attr != "" ->
             %{jid: jid_attr, phone: phone, invalid?: false}
 
-          is_binary(phone) and valid_usync_phone?(phone) ->
+          is_binary(phone) ->
             digits = WA.Core.Ids.digits_only(phone)
             %{jid: digits <> "@s.whatsapp.net", phone: phone, invalid?: false}
 
@@ -103,7 +106,10 @@ defmodule WA.Session.IQ.USync do
         if account do
           device_nodes =
             for {idx, _d} <- Enum.sort(account.devices) do
-              Codec.node("device", %{"id" => Integer.to_string(idx), "key-index" => Integer.to_string(idx)})
+              Codec.node("device", %{
+                "id" => Integer.to_string(idx),
+                "key-index" => Integer.to_string(idx)
+              })
             end
 
           devices_children =
@@ -139,7 +145,10 @@ defmodule WA.Session.IQ.USync do
             if lid_jid? do
               base
             else
-              [Codec.node("lid", %{"val" => Integer.to_string(account.lid_user) <> "@lid"}) | base]
+              [
+                Codec.node("lid", %{"val" => Integer.to_string(account.lid_user) <> "@lid"})
+                | base
+              ]
             end
 
           # About text: the legacy `status` protocol (content text, `t` set
@@ -154,7 +163,11 @@ defmodule WA.Session.IQ.USync do
             if "status" in requested do
               if status_visible? do
                 node =
-                  Codec.bin_node("status", %{"t" => Integer.to_string(status_ts)}, status_text || "")
+                  Codec.bin_node(
+                    "status",
+                    %{"t" => Integer.to_string(status_ts)},
+                    status_text || ""
+                  )
 
                 base ++ [node]
               else
@@ -205,7 +218,9 @@ defmodule WA.Session.IQ.USync do
                 case Store.get(:config, "profile_picture:" <> account.phone <> "@s.whatsapp.net") do
                   %{"id" => pic_id} when is_binary(pic_id) ->
                     base ++ [Codec.node("picture", %{"id" => Social.public_picture_id(pic_id)})]
-                  _ -> base ++ [Codec.node("picture", %{"id" => "0"})]
+
+                  _ ->
+                    base ++ [Codec.node("picture", %{"id" => "0"})]
                 end
               else
                 base ++
@@ -219,11 +234,20 @@ defmodule WA.Session.IQ.USync do
               base
             end
 
+          # Presence of <business> marks the account as a business in WA Web,
+          # so only emit it for accounts that actually have a business profile
+          # (and then include a valid verified_name).
+          biz =
+            if "business" in requested,
+              do: Store.get(:config, "business_profile:" <> account.phone),
+              else: nil
+
           base =
-            if "business" in requested do
+            if is_map(biz) and map_size(biz) > 0 do
               base ++
                 [
                   Codec.node("business", %{}, [
+                    Codec.node("verified_name", %{"verified_level" => "low"}),
                     Codec.node("profile", %{}, [
                       Codec.node("aea_account_type", %{"value" => ""})
                     ])
@@ -279,6 +303,17 @@ defmodule WA.Session.IQ.USync do
   # 7..15 digits total.
   defp valid_usync_phone?(phone), do: Regex.match?(@usync_phone_regex, phone)
 
+  defp normalize_usync_phone(phone) when is_binary(phone) do
+    local = phone |> String.split("@", parts: 2) |> hd()
+
+    candidate =
+      if String.starts_with?(local, "+"), do: local, else: "+" <> WA.Core.Ids.digits_only(local)
+
+    if valid_usync_phone?(candidate), do: candidate, else: nil
+  end
+
+  defp normalize_usync_phone(_), do: nil
+
   defp usync_requested_protocols(node) do
     node
     |> Codec.child("usync")
@@ -293,7 +328,6 @@ defmodule WA.Session.IQ.USync do
         end
     end
   end
-
 
   defp usync_account(jid) do
     case String.split(jid, "@", parts: 2) do

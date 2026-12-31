@@ -85,11 +85,13 @@ defmodule WA.Session.Routing.Group do
         }
 
         targets = Groups.member_device_jids(group)
+        lid_group? = group["addressing_mode"] == "lid"
 
         {:ok, acc} =
           Enum.reduce(targets, {:ok, state}, fn dev_jid, {:ok, acc} ->
-            sender_attrs = group_sender_attrs(participants, dev_jid, sender_pn, sender_lid)
-            attrs = base_attrs |> Map.merge(sender_attrs) |> Map.put("to", dev_jid)
+            sender_attrs = group_sender_attrs(participants, dev_jid, sender_pn, sender_lid, lid_group?)
+            deliver_jid = if lid_group?, do: (lid_device_jid(dev_jid) || dev_jid), else: dev_jid
+            attrs = base_attrs |> Map.merge(sender_attrs) |> Map.put("to", deliver_jid)
 
             {skdm_children, skdm_extras, acc} = skdm_for_device(acc, participants, dev_jid)
             content_children = skmsg ++ extras
@@ -99,7 +101,7 @@ defmodule WA.Session.Routing.Group do
             acc =
               if children != [] do
                 stanza = %{"tag" => "message", "attrs" => attrs, "children" => children}
-                {:ok, acc} = deliver_one(acc, stanza, dev_jid)
+                {:ok, acc} = deliver_one(acc, stanza, deliver_jid)
                 acc
               else
                 acc
@@ -172,7 +174,7 @@ defmodule WA.Session.Routing.Group do
     end
   end
 
-  defp group_sender_attrs(participants, dev_jid, sender_pn, sender_lid) do
+  defp group_sender_attrs(participants, dev_jid, sender_pn, sender_lid, lid_group? \\ false) do
     entry_jid =
       case participants &&
              Enum.find(
@@ -198,6 +200,11 @@ defmodule WA.Session.Routing.Group do
         %{"participant" => sender_lid || sender_pn || ""}
         |> maybe_attr("participant_pn", sender_pn)
         |> maybe_attr("addressing_mode", if(sender_lid, do: "lid", else: nil))
+
+      lid_group? and is_binary(sender_lid) ->
+        %{"participant" => sender_lid}
+        |> maybe_attr("participant_pn", sender_pn)
+        |> Map.put("addressing_mode", "lid")
 
       true ->
         %{"participant" => sender_pn || ""}

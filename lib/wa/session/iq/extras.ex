@@ -1,8 +1,8 @@
 defmodule WA.Session.IQ.Extras do
-
   import WA.Session.Helpers
   alias WA.Codec
   alias WA.Core.Store
+
   ## ── waffle (xmlns="waffle") ───────────────────────────────────────────
 
   def handle_waffle_iq(state, node, _child) do
@@ -55,7 +55,6 @@ defmodule WA.Session.IQ.Extras do
     :ok = Store.put(:config, key, updated)
     {:ok, push_iq_result(state, node, [])}
   end
-
 
   def handle_comms_iq(state, node, child) do
     phone = state.phone || phone_part(state.jid || "")
@@ -177,7 +176,11 @@ defmodule WA.Session.IQ.Extras do
       stored = Store.get(:config, key) || %{}
 
       updated =
-        Map.put(stored, attr(child, "type") || "account_sync", parse_int(attr(child, "timestamp"), System.system_time(:second)))
+        Map.put(
+          stored,
+          attr(child, "type") || "account_sync",
+          parse_int(attr(child, "timestamp"), System.system_time(:second))
+        )
 
       :ok = Store.put(:config, key, updated)
       {:ok, push_iq_result(state, node, [])}
@@ -256,23 +259,54 @@ defmodule WA.Session.IQ.Extras do
 
   ## ── Private stats credential signing (xmlns="privatestats") ─────────
 
-  def handle_privatestats_iq(state, node, _child) do
+  def handle_privatestats_iq(state, node, child) do
     t = Integer.to_string(System.system_time(:second))
-    rand = fn -> :crypto.strong_rand_bytes(32) end
+    scalar = privatestats_scalar()
+
+    sign_el =
+      Codec.child(node, "sign_credential") ||
+        (child && child["tag"] == "sign_credential" && child) || child
+
+    blinded = sign_el && Codec.child_content(sign_el, "blinded_credential")
+
+    # Blind structure from WA Web (WAWamPrivateStatsToken):
+    #   blinded = hashToPoint(token) + [t]B
+    #   client unblinds: signed - [t]·acs_public_key
+    # So with server scalar s: signed = s·blinded, acs_public_key = s·B gives
+    # unblinded = s·hashToPoint(token) — a real, unblindable signature.
+    signed =
+      with true <- is_binary(blinded) and byte_size(blinded) == 32,
+           {:ok, s} <- Codec.ed25519_scalar_mult(blinded, scalar) do
+        s
+      else
+        _ -> :crypto.strong_rand_bytes(32)
+      end
+
+    acs =
+      case Codec.ed25519_base_scalar(scalar) do
+        {:ok, k} -> k
+        _ -> :crypto.strong_rand_bytes(32)
+      end
 
     sign =
       Codec.node("sign_credential", %{"t" => t}, [
-        Codec.bin_node("signed_credential", %{}, rand.()),
-        Codec.bin_node("acs_public_key", %{}, rand.()),
-        Codec.node("dleq_proof", %{}, [
-          Codec.bin_node("c", %{}, rand.()),
-          Codec.bin_node("s", %{}, rand.())
-        ]),
-        Codec.text_node("project_name", %{}, "privwa"),
-        Codec.node("config_id", %{})
+        Codec.bin_node("signed_credential", %{}, signed),
+        Codec.bin_node("acs_public_key", %{}, acs)
       ])
 
     {:ok, push_iq_result(state, node, [sign])}
+  end
+
+  defp privatestats_scalar do
+    case Store.get(:config, "privatestats_scalar") do
+      s when is_binary(s) and byte_size(s) == 32 ->
+        s
+
+      _ ->
+        s = :crypto.strong_rand_bytes(32)
+        :ok = Store.put(:config, "privatestats_scalar", s)
+        s
+    end
   end
 
   ## ── Account-level IQs (xmlns="urn:xmpp:whatsapp:account") ────────────
@@ -300,7 +334,9 @@ defmodule WA.Session.IQ.Extras do
 
     {code, password} =
       case Store.get(:config, key) do
-        %{"code" => c, "password" => p} -> {c, p}
+        %{"code" => c, "password" => p} ->
+          {c, p}
+
         _ ->
           c = :crypto.strong_rand_bytes(32)
           p = :crypto.strong_rand_bytes(16)

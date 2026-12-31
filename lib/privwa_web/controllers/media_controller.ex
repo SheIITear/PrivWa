@@ -1,5 +1,4 @@
 defmodule PrivWaWeb.MediaController do
-
   use PrivWaWeb, :controller
 
   alias WA.Features.Media
@@ -16,6 +15,8 @@ defmodule PrivWaWeb.MediaController do
     host = Application.get_env(:privwa, :media_host, "127.0.0.1:4443")
 
     cond do
+      is_binary(conn.query_params["resume"]) ->
+        resume_response(conn, path_str, token, host, auth)
       is_binary(conn.query_params["final_hash"]) ->
         finalize_stream_upload(conn, path, path_str, token, auth, host)
 
@@ -109,7 +110,8 @@ defmodule PrivWaWeb.MediaController do
 
     expected = decode_hash(conn.query_params["final_hash"])
 
-    if is_binary(expected) and byte_size(expected) == 32 and :crypto.hash(:sha256, body) != expected do
+    if is_binary(expected) and byte_size(expected) == 32 and
+         :crypto.hash(:sha256, body) != expected do
       conn
       |> put_resp_content_type("application/json")
       |> send_resp(415, JSON.encode!(%{"error" => "hash mismatch"}))
@@ -144,9 +146,32 @@ defmodule PrivWaWeb.MediaController do
 
   defp parse_int(_value, default), do: default
 
-  defp upload_response(conn, path_str, token, host, auth) do
+  # Upload-progress probe (`?resume=1`): WA Web's uploader POSTs here before
+  # uploading. 404 -> MediaNotFoundError, which its uploader catches to do a
+  # normal upload; 200 with resume="complete" skips uploading and reuses the
+  # stored blob. (A falsy `resume` in a 200 body is rejected as missing.)
+  defp resume_response(conn, path_str, token, host, auth) do
+    if match?({:ok, _, _}, Media.get(path_str)) do
+      payload = upload_payload(path_str, token, host, auth)
+
+      conn
+      |> put_resp_content_type("application/json")
+      |> send_resp(200, JSON.encode!(Map.put(payload, "resume", "complete")))
+    else
+      send_resp(conn, 404, "")
+    end
+  end
+
+  defp upload_payload(path_str, token, _host, auth) do
+    # The upload response's `url` must match the host advertised by the
+    # media_conn IQ (`WA.Features.Media.url_host_for_state/1`), otherwise WA Web
+    # rejects it ("Rejected media url: other_host").
+    url_host = Media.url_host_for_state(%{})
     expiry = System.system_time(:second) + 3600
-    oh = :crypto.mac(:hmac, :sha256, "privwa-direct-path", path_str <> auth) |> Base.url_encode64(padding: false)
+
+    oh =
+      :crypto.mac(:hmac, :sha256, "privwa-direct-path", path_str <> auth)
+      |> Base.url_encode64(padding: false)
 
     direct_path =
       path_str <>
@@ -154,12 +179,16 @@ defmodule PrivWaWeb.MediaController do
         URI.encode_www_form(auth) <>
         "&oe=" <> Integer.to_string(expiry) <> "&oh=" <> oh
 
-    payload = %{
-      "url" => Media.url_for(host, direct_path),
+    %{
+      "url" => Media.url_for(url_host, direct_path),
       "direct_path" => direct_path,
       "handle" => "handle-" <> token,
       "object_id" => token
     }
+  end
+
+  defp upload_response(conn, path_str, token, host, auth) do
+    payload = upload_payload(path_str, token, host, auth)
 
     conn
     |> put_resp_content_type("application/json")
