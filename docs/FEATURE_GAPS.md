@@ -23,7 +23,7 @@ Calls and QR pairing are intentionally excluded from scope (see
 | Server-request pushes (`srvreq`) | 30 | Group dirty bits, membership retry, companion refresh and biz/coexistence subset covered; rest are ads/PSA/passkey/Waffle/pay |
 | App-state | 5 collections / 69 actions | All 5 collections and all actions pass through versioned store-and-forward (`SyncdSnapshot`/`SyncdPatch`) |
 | Stanza types | message/receipt/chatstate/presence/status/ack/notification/ib | All routed; group/community `ib` dirty bits emitted |
-| Baileys `QueryIds` | 23 MEX ids | All 8 previously unknown Baileys IDs implemented; remaining Baileys notes in [Baileys notes](#baileys-specific-notes) |
+| Baileys `QueryIds` | 23 MEX ids | All 8 previously unknown Baileys IDs implemented; remaining Baileys notes in [Baileys notes](#4-baileys-specific-notes) |
 
 ## Implemented and backed by server state
 
